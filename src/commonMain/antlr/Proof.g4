@@ -16,32 +16,35 @@ import CommonLexerRules; // Import common lexer rules
 
 program: proofDef EOF;
 
-proofDef: 'proof' IDENTIFIER '{' proofStatement* '}';
+proofDef: 'proof' proofName '{' proofStatement* '}';
+
+proofName: IDENTIFIER | 'Proof';
 
 proofStatement
-    : introStatement
+    : letStatement
     | witnessStatement
-    | assertStatement
     | goalStatement
     | solveStatement
     ;
 
-// intro eps: Real where epsPos: eps > 0
-// The plain form (intro eps epsPos) is what an intro recovered from Lean
-// looks like: Lean's intro tactic erases the type and the hypothesis
-// proposition, leaving only the names.
-introStatement
-    : 'intro' IDENTIFIER ':' typeName ('where' IDENTIFIER ':' expression)? ';'?
-    | 'intro' IDENTIFIER IDENTIFIER? ';'?
+// Uninitialized `let` introduces an input variable or hypothesis (Lean `intro`):
+//   let eps: Real
+//   let epsPos: Proof[eps > 0]
+//   let x                           (plain form recovered from untyped Lean `intro x`)
+// Initialized `let ... : Proof[...] = ...` proves a local fact (Lean `have`):
+//   let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
+//   let fact: Proof[x > 0] = sorry  (unfinished proof -> Lean `:= by sorry`)
+letStatement
+    : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'? # ProofLetAssert
+    | 'let' IDENTIFIER ':' 'Proof' '[' expression ']' ';'?                            # ProofLetIntro
+    | 'let' IDENTIFIER ':' typeName ';'?                                              # TypedLetIntro
+    | 'let' IDENTIFIER ';'?                                                           # PlainLetIntro
     ;
 
 // witness N = ceil(1 / eps) + 1
 // The name is optional: Lean's `use` erases it, so a witness recovered from
 // Lean is anonymous (witness = ...).
 witnessStatement: 'witness' IDENTIFIER? '=' expression ';'? ;
-
-// assert scaled: eps * Real(n) >= eps * Real(N) by mulMono(cast(hn), epsPos.le)
-assertStatement: 'assert' IDENTIFIER ':' expression ('by' expression)? ';'? ;
 
 // goal.rewrite(ha)   /   goal.fieldSimplify()
 goalStatement: 'goal' '.' IDENTIFIER '(' arguments? ')' ';'? ;

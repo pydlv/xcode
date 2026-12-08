@@ -22,13 +22,15 @@ Source (`samples/proof/OneOverNLimZero.proof`):
 ```
 proof OneOverNLimZero {
     goal.rewrite(SeqLim)
-    intro eps: Real where epsPos: eps > 0
+    let eps: Real
+    let epsPos: Proof[eps > 0]
     witness N = ceil(1 / eps) + 1
-    intro n: Nat where hn: n >= N
+    let n: Nat
+    let hn: Proof[n >= N]
     goal.rewrite(ha)
     goal.fieldSimplify()
-    assert bound: 1 / eps < Real(N) by ceilBound(1 / eps)
-    assert scaled: eps * Real(n) >= eps * Real(N) by mulMono(cast(hn), epsPos.le)
+    let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
+    let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)
     solve by arithmetic [scaled, bound]
 }
 ```
@@ -37,9 +39,11 @@ Generated Lean:
 
 ```
 rewrite [SeqLim]
-intro eps epsPos
+intro (eps : ℝ)
+intro (epsPos : eps > 0)
 use ⌈1 / eps⌉₊ + 1
-intro n hn
+intro (n : ℕ)
+intro (hn : n ≥ N)
 rewrite [ha]
 field_simp
 have bound : 1 / eps < (↑N : ℝ) := le_ceil(1 / eps)
@@ -53,9 +57,15 @@ linarith [scaled, bound]
   `epsPos.le` are written in the source; the transpiler only respells them
   into Lean notation (`(↑n : ℝ)`, `(by exact_mod_cast hn)`, `epsPos.le`).
   Nothing is inserted automatically to make the output compile.
+- **Data types vs. proofs are visually distinct.** Uninitialized `let`
+  declarations introduce inputs from the goal (`let eps: Real` for data,
+  `let epsPos: Proof[eps > 0]` for hypotheses, transpiling to Lean 4's
+  parenthesized `intro (eps : ℝ)` and `intro (epsPos : eps > 0)`).
+  Initialized `let name: Proof[...] = term` proves a local fact (`have`).
 - **Solver facts are explicit.** `solve by arithmetic [scaled, bound]`
   lists exactly the facts handed to `linarith`.
-- **An `assert` without `by`** generates `:= by sorry` with a TODO comment.
+- **An unfinished proof (`= sorry`)** generates `:= by sorry` with a TODO
+  comment.
 
 ## Where things live (revising the syntax)
 
@@ -79,8 +89,9 @@ Nat/Real distinction is exactly where Lean requires explicit casts.
 
 ## Round trip (Lean -> proof)
 
-`LeanParser` covers exactly the subset of Lean the generator emits:
-`intro`, `use`, `rewrite [...]`, `have ... := ...`, `linarith [...]`,
+`LeanParser` covers the subset of Lean the generator emits:
+typed/proposition/plain `intro` (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`,
+`intro x`), `use`, `rewrite [...]`, `have ... := ...`, `linarith [...]`,
 standalone `field_simp` / `norm_num` / `simp`, and the expression forms
 (ceil `⌈x⌉₊`, typed casts `(↑x : ℝ)`, `(by exact_mod_cast h)`, member
 access, calls, arithmetic, comparisons). Lemma aliases, operators and
@@ -89,12 +100,13 @@ solvers are respelled back through the inverse of the `LeanSyntax` tables
 For any tactic block the generator emits, lean -> proof -> lean is the
 identity (covered by `LeanParserTest`).
 
-Two pieces of information are erased by Lean's own tactics and cannot be
+Typed `intro` binders (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`)
+round-trip losslessly back to `let eps: Real` and `let epsPos: Proof[eps > 0]`.
+Plain untyped `intro x` from hand-written Lean recovers as `let x`.
+
+One piece of information is erased by Lean's own tactics and cannot be
 recovered on the way back; everything else round-trips:
 
-- `intro eps epsPos` carries no type and no hypothesis proposition, so a
-  recovered intro uses the plain surface form (`intro eps epsPos`) instead
-  of `intro eps: Real where epsPos: eps > 0`.
 - `use <expr>` carries no witness name, so a recovered witness is anonymous
   (`witness = ...`).
 

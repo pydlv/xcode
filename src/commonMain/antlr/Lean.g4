@@ -27,8 +27,17 @@ tactic
     | goalTransformStatement
     ;
 
+// intro (eps : ℝ)
+// intro (epsPos : eps > 0)
+// intro (eps : ℝ) (epsPos : eps > 0)
 // intro eps epsPos
-introStatement: 'intro' IDENTIFIER IDENTIFIER? ;
+introStatement: 'intro' introBinder+ ;
+
+introBinder
+    : '(' IDENTIFIER ':' typeSymbol ')'   # TypedIntroBinder
+    | '(' IDENTIFIER ':' expression ')'   # PropIntroBinder
+    | IDENTIFIER                          # PlainIntroBinder
+    ;
 
 // use ⌈1 / eps⌉₊ + 1
 useStatement: 'use' expression ;

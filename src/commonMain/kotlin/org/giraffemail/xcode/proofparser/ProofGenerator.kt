@@ -29,20 +29,10 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitIntroNode(node: IntroNode): String {
-        // Plain form for intros without type information (e.g. recovered
-        // from Lean, whose intro tactic erases types and propositions).
-        if (node.typeInfo == CanonicalTypes.Unknown) {
-            return if (node.hypothesisName != null) {
-                "intro ${node.name} ${node.hypothesisName}"
-            } else {
-                "intro ${node.name}"
-            }
-        }
-        val base = "intro ${node.name}: ${formatType(node.typeInfo)}"
-        return if (node.hypothesisName != null && node.hypothesis != null) {
-            "$base where ${node.hypothesisName}: ${generateExpression(node.hypothesis)}"
-        } else {
-            base
+        return when {
+            node.proposition != null -> "let ${node.name}: Proof[${generateExpression(node.proposition)}]"
+            node.typeInfo != CanonicalTypes.Unknown -> "let ${node.name}: ${formatType(node.typeInfo)}"
+            else -> "let ${node.name}"
         }
     }
 
@@ -56,12 +46,8 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitAssertNode(node: AssertNode): String {
-        val base = "assert ${node.name}: ${generateExpression(node.proposition)}"
-        return if (node.proof != null) {
-            "$base by ${generateExpression(node.proof)}"
-        } else {
-            base
-        }
+        val proofTerm = if (node.proof != null) generateExpression(node.proof) else "sorry"
+        return "let ${node.name}: Proof[${generateExpression(node.proposition)}] = $proofTerm"
     }
 
     override fun visitGoalTransformNode(node: GoalTransformNode): String {

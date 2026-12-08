@@ -45,7 +45,7 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                     node.body.forEach { collectFromNode(it) }
                 }
                 is IntroNode -> {
-                    node.hypothesis?.let { collectFromNode(it) }
+                    node.proposition?.let { collectFromNode(it) }
                 }
                 is AssertNode -> {
                     collectFromNode(node.proposition)

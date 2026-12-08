@@ -85,13 +85,23 @@ class LeanGenerator : AbstractAstGenerator() {
     }
 
     override fun visitIntroNode(node: IntroNode): String {
-        // Lean's intro does not take the type annotation; it is source-side
-        // information only. The hypothesis name, when present, is introduced
-        // alongside the variable.
-        return if (node.hypothesisName != null) {
-            "intro ${node.name} ${node.hypothesisName}"
-        } else {
-            "intro ${node.name}"
+        return when {
+            node.proposition != null -> "intro (${node.name} : ${generateExpression(node.proposition)})"
+            node.typeInfo != CanonicalTypes.Unknown -> "intro (${node.name} : ${formatType(node.typeInfo)})"
+            else -> "intro ${node.name}"
+        }
+    }
+
+    private fun formatType(typeInfo: TypeInfo): String {
+        return when (typeInfo) {
+            CanonicalTypes.Real -> LeanSyntax.castTargets["Real"] ?: "ℝ"
+            CanonicalTypes.Natural -> LeanSyntax.castTargets["Nat"] ?: "ℕ"
+            CanonicalTypes.Boolean -> "Bool"
+            CanonicalTypes.Proposition -> "Prop"
+            CanonicalTypes.String -> "String"
+            CanonicalTypes.Number -> "Number"
+            is TypeDefinition.Custom -> LeanSyntax.castTargets[typeInfo.typeName] ?: typeInfo.typeName
+            else -> "Unknown"
         }
     }
 

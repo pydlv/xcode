@@ -131,7 +131,7 @@ object ParserUtils {
                     node.body.forEach { assignments.addAll(collectAssignmentNodes(it)) }
                 }
                 is IntroNode -> {
-                    node.hypothesis?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    node.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
                 }
                 is WitnessNode -> {
                     assignments.addAll(collectAssignmentNodes(node.value))
@@ -406,7 +406,7 @@ object ParserUtils {
                     node.copy(body = node.body.map { stmt -> injectIntoNode(stmt) as StatementNode })
                 }
                 is IntroNode -> {
-                    node.copy(hypothesis = node.hypothesis?.let { injectIntoNode(it) as ExpressionNode })
+                    node.copy(proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode })
                 }
                 is WitnessNode -> {
                     node.copy(value = injectIntoNode(node.value) as ExpressionNode)

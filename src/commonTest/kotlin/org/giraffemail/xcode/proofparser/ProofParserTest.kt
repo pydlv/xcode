@@ -12,13 +12,15 @@ class ProofParserTest {
         val SAMPLE = """
             proof OneOverNLimZero {
                 goal.rewrite(SeqLim)
-                intro eps: Real where epsPos: eps > 0
+                let eps: Real;
+                let epsPos: Proof[eps > 0];
                 witness N = ceil(1 / eps) + 1
-                intro n: Nat where hn: n >= N
+                let n: Nat
+                let hn: Proof[n >= N]
                 goal.rewrite(ha)
                 goal.fieldSimplify()
-                assert bound: 1 / eps < Real(N) by ceilBound(1 / eps)
-                assert scaled: eps * Real(n) >= eps * Real(N) by mulMono(cast(hn), epsPos.le)
+                let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
+                let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)
                 solve by arithmetic [scaled, bound]
             }
         """.trimIndent()
@@ -34,37 +36,48 @@ class ProofParserTest {
     fun `test parsing proof name and statement kinds`() {
         val proof = parseProof(SAMPLE)
         assertEquals("OneOverNLimZero", proof.name)
-        assertEquals(9, proof.body.size)
+        assertEquals(11, proof.body.size)
         assertIs<GoalTransformNode>(proof.body[0])
         assertIs<IntroNode>(proof.body[1])
-        assertIs<WitnessNode>(proof.body[2])
-        assertIs<IntroNode>(proof.body[3])
-        assertIs<GoalTransformNode>(proof.body[4])
-        assertIs<GoalTransformNode>(proof.body[5])
-        assertIs<AssertNode>(proof.body[6])
-        assertIs<AssertNode>(proof.body[7])
-        assertIs<SolveNode>(proof.body[8])
+        assertIs<IntroNode>(proof.body[2])
+        assertIs<WitnessNode>(proof.body[3])
+        assertIs<IntroNode>(proof.body[4])
+        assertIs<IntroNode>(proof.body[5])
+        assertIs<GoalTransformNode>(proof.body[6])
+        assertIs<GoalTransformNode>(proof.body[7])
+        assertIs<AssertNode>(proof.body[8])
+        assertIs<AssertNode>(proof.body[9])
+        assertIs<SolveNode>(proof.body[10])
     }
 
     @Test
-    fun `test intro keeps distinct Nat and Real types`() {
+    fun `test let intro keeps distinct Nat Real and Proposition types`() {
         val proof = parseProof(SAMPLE)
         val epsIntro = assertIs<IntroNode>(proof.body[1])
         assertEquals("eps", epsIntro.name)
         assertEquals(CanonicalTypes.Real, epsIntro.typeInfo)
-        assertEquals("epsPos", epsIntro.hypothesisName)
-        assertIs<CompareNode>(epsIntro.hypothesis)
+        assertEquals(null, epsIntro.proposition)
 
-        val nIntro = assertIs<IntroNode>(proof.body[3])
+        val epsPosIntro = assertIs<IntroNode>(proof.body[2])
+        assertEquals("epsPos", epsPosIntro.name)
+        assertEquals(CanonicalTypes.Proposition, epsPosIntro.typeInfo)
+        assertIs<CompareNode>(epsPosIntro.proposition)
+
+        val nIntro = assertIs<IntroNode>(proof.body[4])
         assertEquals("n", nIntro.name)
         assertEquals(CanonicalTypes.Natural, nIntro.typeInfo)
-        assertEquals("hn", nIntro.hypothesisName)
+        assertEquals(null, nIntro.proposition)
+
+        val hnIntro = assertIs<IntroNode>(proof.body[5])
+        assertEquals("hn", hnIntro.name)
+        assertEquals(CanonicalTypes.Proposition, hnIntro.typeInfo)
+        assertIs<CompareNode>(hnIntro.proposition)
     }
 
     @Test
     fun `test witness value is ceil expression`() {
         val proof = parseProof(SAMPLE)
-        val witness = assertIs<WitnessNode>(proof.body[2])
+        val witness = assertIs<WitnessNode>(proof.body[3])
         assertEquals("N", witness.name)
         val sum = assertIs<BinaryOpNode>(witness.value)
         assertEquals("+", sum.op)
@@ -72,9 +85,9 @@ class ProofParserTest {
     }
 
     @Test
-    fun `test assert keeps explicit proof term`() {
+    fun `test let proof keeps explicit proof term`() {
         val proof = parseProof(SAMPLE)
-        val scaled = assertIs<AssertNode>(proof.body[7])
+        val scaled = assertIs<AssertNode>(proof.body[9])
         assertEquals("scaled", scaled.name)
         assertIs<CompareNode>(scaled.proposition)
         val proofCall = assertIs<CallNode>(scaled.proof)
@@ -87,9 +100,18 @@ class ProofParserTest {
     }
 
     @Test
+    fun `test let proof with sorry parses as assert without proof`() {
+        val proof = parseProof("proof Proof { let fact: Proof[x > 0] = sorry; }")
+        assertEquals("Proof", proof.name)
+        val assert = assertIs<AssertNode>(proof.body.single())
+        assertEquals("fact", assert.name)
+        assertEquals(null, assert.proof)
+    }
+
+    @Test
     fun `test solve keeps explicit fact list`() {
         val proof = parseProof(SAMPLE)
-        val solve = assertIs<SolveNode>(proof.body[8])
+        val solve = assertIs<SolveNode>(proof.body[10])
         assertEquals("arithmetic", solve.solver)
         assertEquals(listOf("scaled", "bound"), solve.facts)
     }
@@ -100,10 +122,10 @@ class ProofParserTest {
         val unfold = assertIs<GoalTransformNode>(proof.body[0])
         assertEquals("rewrite", unfold.transform)
         assertEquals(1, unfold.args.size)
-        val rewrite = assertIs<GoalTransformNode>(proof.body[4])
+        val rewrite = assertIs<GoalTransformNode>(proof.body[6])
         assertEquals("rewrite", rewrite.transform)
         assertEquals(1, rewrite.args.size)
-        val fieldSimplify = assertIs<GoalTransformNode>(proof.body[5])
+        val fieldSimplify = assertIs<GoalTransformNode>(proof.body[7])
         assertEquals("fieldSimplify", fieldSimplify.transform)
         assertTrue(fieldSimplify.args.isEmpty())
     }

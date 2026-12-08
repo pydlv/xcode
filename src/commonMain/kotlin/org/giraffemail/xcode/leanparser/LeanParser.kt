@@ -18,11 +18,8 @@ import org.giraffemail.xcode.parserbase.AbstractAntlrParser
  * macro-extensible; tactics or terms outside the emitted subset will not
  * parse.
  *
- * Two pieces of source information are erased by Lean's own tactics and so
+ * One piece of source information is erased by Lean's own tactics and so
  * cannot be recovered on the way back (everything else round-trips):
- * - `intro` in Lean carries no type annotation and no hypothesis
- *   proposition, so a recovered intro has an unknown type and a bare
- *   hypothesis name.
  * - `use` in Lean carries no witness name, so a recovered witness is
  *   anonymous.
  *
@@ -87,19 +84,54 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
     }
 
     override fun visitProgram(ctx: AntlrLeanParser.ProgramContext): AstNode {
-        val body = ctx.tactic().mapNotNull { visit(it) as? StatementNode }
+        val body = ctx.tactic().flatMap { tacticCtx ->
+            val introCtx = tacticCtx.introStatement()
+            if (introCtx != null) {
+                introCtx.introBinder().mapNotNull { visit(it) as? StatementNode }
+            } else {
+                listOfNotNull(visit(tacticCtx) as? StatementNode)
+            }
+        }
         return ModuleNode(listOf(ProofNode(name = proofName, body = body)))
     }
 
-    override fun visitIntroStatement(ctx: AntlrLeanParser.IntroStatementContext): AstNode {
-        val names = ctx.IDENTIFIER().map { it.text }
-        // Lean intro carries no type and no hypothesis proposition: the type
-        // stays Unknown and only the hypothesis name (if any) is recovered.
+    override fun visitTypedIntroBinder(ctx: AntlrLeanParser.TypedIntroBinderContext): AstNode {
+        val typeText = ctx.typeSymbol().text
+        val resolvedType: TypeInfo = when (reverseCastTargets[typeText]) {
+            "Real" -> CanonicalTypes.Real
+            "Nat" -> CanonicalTypes.Natural
+            "Int" -> TypeDefinition.Custom("Int")
+            else -> {
+                val canonical = CanonicalTypes.fromString(typeText)
+                if (canonical != CanonicalTypes.Unknown || typeText.equals("unknown", ignoreCase = true)) {
+                    canonical
+                } else {
+                    TypeDefinition.Custom(typeText)
+                }
+            }
+        }
         return IntroNode(
-            name = names.getOrElse(0) { "" },
+            name = ctx.IDENTIFIER()?.text ?: "",
+            typeInfo = resolvedType,
+            proposition = null
+        )
+    }
+
+    override fun visitPropIntroBinder(ctx: AntlrLeanParser.PropIntroBinderContext): AstNode {
+        val proposition = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid proposition in intro binder")
+        return IntroNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
+            typeInfo = CanonicalTypes.Proposition,
+            proposition = proposition
+        )
+    }
+
+    override fun visitPlainIntroBinder(ctx: AntlrLeanParser.PlainIntroBinderContext): AstNode {
+        return IntroNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
             typeInfo = CanonicalTypes.Unknown,
-            hypothesisName = names.getOrNull(1),
-            hypothesis = null
+            proposition = null
         )
     }
 
