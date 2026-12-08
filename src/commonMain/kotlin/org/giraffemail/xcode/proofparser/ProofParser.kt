@@ -63,6 +63,12 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         return AssertNode(name = ctx.IDENTIFIER()?.text ?: "", proposition = proposition, proof = proof)
     }
 
+    override fun visitInferredLetAssert(ctx: AntlrProofParser.InferredLetAssertContext): AstNode {
+        // Expression is absent when `= sorry` is supplied.
+        val proof = ctx.expression()?.let { visit(it) as? ExpressionNode }
+        return AssertNode(name = ctx.IDENTIFIER()?.text ?: "", proposition = null, proof = proof)
+    }
+
     override fun visitProofLetIntro(ctx: AntlrProofParser.ProofLetIntroContext): AstNode {
         val proposition = visit(ctx.expression()) as? ExpressionNode
             ?: UnknownNode("Invalid proposition in let statement")

@@ -61,7 +61,10 @@ linarith [scaled, bound]
   declarations introduce inputs from the goal (`let eps: Real` for data,
   `let epsPos: Proof[eps > 0]` for hypotheses, transpiling to Lean 4's
   parenthesized `intro (eps : ℝ)` and `intro (epsPos : eps > 0)`).
-  Initialized `let name: Proof[...] = term` proves a local fact (`have`).
+  Initialized `let name: Proof[...] = term` proves a local fact (`have name : ... := ...`).
+  The `Proof[...]` annotation may be omitted (`let bound = ceilBound(1 / eps)`
+  transpiles to `have bound := le_ceil(1 / eps)`) whenever Lean can infer the
+  fact from the proof term.
 - **Solver facts are explicit.** `solve by arithmetic [scaled, bound]`
   lists exactly the facts handed to `linarith`.
 - **An unfinished proof (`= sorry`)** generates `:= by sorry` with a TODO

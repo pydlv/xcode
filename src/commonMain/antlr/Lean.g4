@@ -46,8 +46,13 @@ useStatement: 'use' expression ;
 rewriteStatement: 'rewrite' '[' expressionList ']' ;
 
 // have bound : 1 / eps < (↑N : ℝ) := le_ceil(1 / eps)
+// have bound := le_ceil(1 / eps)
 // have fact : x > 0 := by sorry
-haveStatement: 'have' IDENTIFIER ':' expression ':=' (bySorry | expression) ;
+// have fact := by sorry
+haveStatement
+    : 'have' IDENTIFIER ':' expression ':=' (bySorry | expression) # TypedHave
+    | 'have' IDENTIFIER ':=' (bySorry | expression)                # InferredHave
+    ;
 
 bySorry: 'by' 'sorry' ;
 

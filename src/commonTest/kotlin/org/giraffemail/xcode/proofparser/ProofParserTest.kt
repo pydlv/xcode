@@ -105,7 +105,32 @@ class ProofParserTest {
         assertEquals("Proof", proof.name)
         val assert = assertIs<AssertNode>(proof.body.single())
         assertEquals("fact", assert.name)
+        assertIs<CompareNode>(assert.proposition)
         assertEquals(null, assert.proof)
+    }
+
+    @Test
+    fun `test let proof shorthand omits proposition`() {
+        val proof = parseProof(
+            """
+            proof Shorthand {
+                let bound = ceilBound(1 / eps);
+                let fact = sorry;
+            }
+            """.trimIndent()
+        )
+        assertEquals(2, proof.body.size)
+
+        val bound = assertIs<AssertNode>(proof.body[0])
+        assertEquals("bound", bound.name)
+        assertEquals(null, bound.proposition)
+        val proofCall = assertIs<CallNode>(bound.proof)
+        assertEquals("ceilBound", assertIs<NameNode>(proofCall.func).id)
+
+        val fact = assertIs<AssertNode>(proof.body[1])
+        assertEquals("fact", fact.name)
+        assertEquals(null, fact.proposition)
+        assertEquals(null, fact.proof)
     }
 
     @Test

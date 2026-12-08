@@ -148,7 +148,7 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
         return GoalTransformNode(transform = "rewrite", args = args)
     }
 
-    override fun visitHaveStatement(ctx: AntlrLeanParser.HaveStatementContext): AstNode {
+    override fun visitTypedHave(ctx: AntlrLeanParser.TypedHaveContext): AstNode {
         val expressions = ctx.expression()
         val proposition = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid proposition in have statement")
@@ -161,6 +161,19 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
         return AssertNode(
             name = ctx.IDENTIFIER()?.text ?: "",
             proposition = proposition,
+            proof = proof
+        )
+    }
+
+    override fun visitInferredHave(ctx: AntlrLeanParser.InferredHaveContext): AstNode {
+        val proof = if (ctx.bySorry() != null) {
+            null
+        } else {
+            ctx.expression()?.let { visit(it) as? ExpressionNode }
+        }
+        return AssertNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
+            proposition = null,
             proof = proof
         )
     }

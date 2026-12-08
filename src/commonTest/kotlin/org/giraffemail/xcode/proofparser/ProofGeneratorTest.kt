@@ -37,6 +37,8 @@ class ProofGeneratorTest {
                 let g: Group
                 witness = (a + b) * (c - (d - e))
                 let h1: Proof[1 / (eps * n) <= a * (b / c)] = sorry
+                let bound = ceilBound(1 / eps)
+                let omitted = sorry
                 solve by arithmetic
             }
         """.trimIndent()

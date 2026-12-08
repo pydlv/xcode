@@ -137,7 +137,7 @@ object ParserUtils {
                     assignments.addAll(collectAssignmentNodes(node.value))
                 }
                 is AssertNode -> {
-                    assignments.addAll(collectAssignmentNodes(node.proposition))
+                    node.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
                     node.proof?.let { assignments.addAll(collectAssignmentNodes(it)) }
                 }
                 is GoalTransformNode -> {
@@ -413,7 +413,7 @@ object ParserUtils {
                 }
                 is AssertNode -> {
                     node.copy(
-                        proposition = injectIntoNode(node.proposition) as ExpressionNode,
+                        proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode },
                         proof = node.proof?.let { injectIntoNode(it) as ExpressionNode }
                     )
                 }

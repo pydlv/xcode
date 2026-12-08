@@ -48,7 +48,7 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                     node.proposition?.let { collectFromNode(it) }
                 }
                 is AssertNode -> {
-                    collectFromNode(node.proposition)
+                    node.proposition?.let { collectFromNode(it) }
                     node.proof?.let { collectFromNode(it) }
                 }
                 is WitnessNode -> {
@@ -220,7 +220,8 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
     }
 
     open fun visitAssertNode(node: AssertNode): String {
-        return "// assert ${node.name}: ${generateExpression(node.proposition)}"
+        val prop = node.proposition?.let { ": ${generateExpression(it)}" } ?: ""
+        return "// assert ${node.name}$prop"
     }
 
     open fun visitGoalTransformNode(node: GoalTransformNode): String {

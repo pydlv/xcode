@@ -110,11 +110,11 @@ class LeanGenerator : AbstractAstGenerator() {
     }
 
     override fun visitAssertNode(node: AssertNode): String {
-        val proposition = generateExpression(node.proposition)
+        val typePart = node.proposition?.let { " : ${generateExpression(it)}" } ?: ""
         return if (node.proof != null) {
-            "have ${node.name} : $proposition := ${generateExpression(node.proof)}"
+            "have ${node.name}$typePart := ${generateExpression(node.proof)}"
         } else {
-            "have ${node.name} : $proposition := by sorry -- TODO: no proof supplied in source"
+            "have ${node.name}$typePart := by sorry -- TODO: no proof supplied in source"
         }
     }
 

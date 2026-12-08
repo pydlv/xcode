@@ -151,13 +151,16 @@ data class WitnessNode(
     val value: ExpressionNode
 ) : StatementNode
 
-// Assert a named intermediate fact, with an optional explicit proof term.
-// Surface example: `let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)`
+// Assert a named intermediate fact, with an optional proposition (when
+// omitted, Lean infers the type from the proof term) and optional proof term.
+// Surface examples:
+//   `let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)`
+//   `let bound = ceilBound(1 / eps)`
 // Casts and weakenings (e.g. `.le`) are written explicitly in the source;
 // no generator inserts them automatically.
 data class AssertNode(
     val name: String,
-    val proposition: ExpressionNode,
+    val proposition: ExpressionNode? = null,
     val proof: ExpressionNode? = null
 ) : StatementNode
 

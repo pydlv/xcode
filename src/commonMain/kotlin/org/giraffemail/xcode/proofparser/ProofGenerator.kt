@@ -47,7 +47,11 @@ class ProofGenerator : AbstractAstGenerator() {
 
     override fun visitAssertNode(node: AssertNode): String {
         val proofTerm = if (node.proof != null) generateExpression(node.proof) else "sorry"
-        return "let ${node.name}: Proof[${generateExpression(node.proposition)}] = $proofTerm"
+        return if (node.proposition != null) {
+            "let ${node.name}: Proof[${generateExpression(node.proposition)}] = $proofTerm"
+        } else {
+            "let ${node.name} = $proofTerm"
+        }
     }
 
     override fun visitGoalTransformNode(node: GoalTransformNode): String {

@@ -31,11 +31,14 @@ proofStatement
 //   let eps: Real
 //   let epsPos: Proof[eps > 0]
 //   let x                           (plain form recovered from untyped Lean `intro x`)
-// Initialized `let ... : Proof[...] = ...` proves a local fact (Lean `have`):
+// Initialized `let` proves a local fact (Lean `have`):
 //   let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
+//   let bound = ceilBound(1 / eps)  (shorthand; Lean infers the proof type)
 //   let fact: Proof[x > 0] = sorry  (unfinished proof -> Lean `:= by sorry`)
+//   let fact = sorry
 letStatement
     : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'? # ProofLetAssert
+    | 'let' IDENTIFIER '=' ('sorry' | expression) ';'?                                # InferredLetAssert
     | 'let' IDENTIFIER ':' 'Proof' '[' expression ']' ';'?                            # ProofLetIntro
     | 'let' IDENTIFIER ':' typeName ';'?                                              # TypedLetIntro
     | 'let' IDENTIFIER ';'?                                                           # PlainLetIntro
