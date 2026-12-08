@@ -30,18 +30,18 @@ class ProofGenerator : AbstractAstGenerator() {
 
     override fun visitIntroNode(node: IntroNode): String {
         return when {
-            node.proposition != null -> "let ${node.name}: Proof[${generateExpression(node.proposition)}]"
-            node.typeInfo != CanonicalTypes.Unknown -> "let ${node.name}: ${formatType(node.typeInfo)}"
-            else -> "let ${node.name}"
+            node.proposition != null -> "take ${node.name}: Proof[${generateExpression(node.proposition)}]"
+            node.typeInfo != CanonicalTypes.Unknown -> "take ${node.name}: ${formatType(node.typeInfo)}"
+            else -> "take ${node.name}"
         }
     }
 
     override fun visitWitnessNode(node: WitnessNode): String {
-        // Anonymous form for witnesses recovered from Lean's `use`.
+        // Anonymous form for witnesses recovered from bare Lean `use`.
         return if (node.name.isEmpty()) {
-            "witness = ${generateExpression(node.value)}"
+            "take = ${generateExpression(node.value)}"
         } else {
-            "witness ${node.name} = ${generateExpression(node.value)}"
+            "take ${node.name} = ${generateExpression(node.value)}"
         }
     }
 
@@ -96,7 +96,11 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitAssignNode(node: AssignNode): String {
-        return "${node.target.id} = ${generateExpression(node.value)}"
+        return if (node.typeInfo != CanonicalTypes.Unknown) {
+            "let ${node.target.id}: ${formatType(node.typeInfo)} = ${generateExpression(node.value)}"
+        } else {
+            "let ${node.target.id} = ${generateExpression(node.value)}"
+        }
     }
 
     override fun visitCallStatementNode(node: CallStatementNode): String {

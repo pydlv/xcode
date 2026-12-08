@@ -4,11 +4,11 @@
 //   Goal:       SeqLim a 0
 proof OneOverNLimZero {
     goal.rewrite(SeqLim)
-    let eps: Real
-    let epsPos: Proof[eps > 0]
-    witness N = ceil(1 / eps) + 1
-    let n: Nat
-    let hn: Proof[n >= N]
+    take eps: Real
+    take epsPos: Proof[eps > 0]
+    take N = ceil(1 / eps) + 1
+    take n: Nat
+    take hn: Proof[n >= N]
     goal.rewrite(ha)
     goal.fieldSimplify()
     let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)

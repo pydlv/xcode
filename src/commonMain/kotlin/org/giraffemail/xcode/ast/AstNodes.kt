@@ -133,11 +133,11 @@ data class ProofNode(
     val body: List<StatementNode>
 ) : StatementNode
 
-// Bring a variable or hypothesis into scope.
+// Bring a variable or hypothesis into scope from the front of the goal.
 // Surface examples:
-//   `let eps: Real`              -> IntroNode("eps", CanonicalTypes.Real)
-//   `let epsPos: Proof[eps > 0]` -> IntroNode("epsPos", CanonicalTypes.Proposition, proposition = ...)
-//   `let x` (untyped Lean intro) -> IntroNode("x", CanonicalTypes.Unknown)
+//   `take eps: Real`              -> IntroNode("eps", CanonicalTypes.Real)
+//   `take epsPos: Proof[eps > 0]` -> IntroNode("epsPos", CanonicalTypes.Proposition, proposition = ...)
+//   `take x` (untyped Lean intro) -> IntroNode("x", CanonicalTypes.Unknown)
 data class IntroNode(
     val name: String,
     val typeInfo: TypeInfo = CanonicalTypes.Unknown,
@@ -145,7 +145,7 @@ data class IntroNode(
 ) : StatementNode
 
 // Provide the witness for an existential goal.
-// Surface example: `witness N = ceil(1 / eps) + 1`
+// Surface example: `take N = ceil(1 / eps) + 1` (or anonymous `take = ...`)
 data class WitnessNode(
     val name: String,
     val value: ExpressionNode
@@ -155,7 +155,7 @@ data class WitnessNode(
 // omitted, Lean infers the type from the proof term) and optional proof term.
 // Surface examples:
 //   `let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)`
-//   `let bound = ceilBound(1 / eps)`
+//   `let fact = sorry`
 // Casts and weakenings (e.g. `.le`) are written explicitly in the source;
 // no generator inserts them automatically.
 data class AssertNode(

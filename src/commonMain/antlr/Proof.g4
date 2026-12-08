@@ -21,33 +21,38 @@ proofDef: 'proof' proofName '{' proofStatement* '}';
 proofName: IDENTIFIER | 'Proof';
 
 proofStatement
-    : letStatement
-    | witnessStatement
+    : takeStatement
+    | letStatement
     | goalStatement
     | solveStatement
     ;
 
-// Uninitialized `let` introduces an input variable or hypothesis (Lean `intro`):
-//   let eps: Real
-//   let epsPos: Proof[eps > 0]
-//   let x                           (plain form recovered from untyped Lean `intro x`)
-// Initialized `let` proves a local fact (Lean `have`):
-//   let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
-//   let bound = ceilBound(1 / eps)  (shorthand; Lean infers the proof type)
-//   let fact: Proof[x > 0] = sorry  (unfinished proof -> Lean `:= by sorry`)
-//   let fact = sorry
-letStatement
-    : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'? # ProofLetAssert
-    | 'let' IDENTIFIER '=' ('sorry' | expression) ';'?                                # InferredLetAssert
-    | 'let' IDENTIFIER ':' 'Proof' '[' expression ']' ';'?                            # ProofLetIntro
-    | 'let' IDENTIFIER ':' typeName ';'?                                              # TypedLetIntro
-    | 'let' IDENTIFIER ';'?                                                           # PlainLetIntro
+// `take` pops one binder or existential witness off the front of the goal:
+//   take eps: Real                  (Lean: intro (eps : ℝ))
+//   take epsPos: Proof[eps > 0]     (Lean: intro (epsPos : eps > 0))
+//   take x                          (plain form recovered from untyped Lean `intro x`)
+//   take N = ceil(1 / eps) + 1      (Lean: let N := ⌈1 / eps⌉₊ + 1 / use N)
+//   take = ceil(1 / eps) + 1        (anonymous form recovered from bare Lean `use ...`)
+takeStatement
+    : 'take' IDENTIFIER ':' 'Proof' '[' expression ']' ';'? # ProofTakeIntro
+    | 'take' IDENTIFIER ':' typeName ';'?                   # TypedTakeIntro
+    | 'take' IDENTIFIER? '=' expression ';'?                # TakeWitness
+    | 'take' IDENTIFIER ';'?                                # PlainTakeIntro
     ;
 
-// witness N = ceil(1 / eps) + 1
-// The name is optional: Lean's `use` erases it, so a witness recovered from
-// Lean is anonymous (witness = ...).
-witnessStatement: 'witness' IDENTIFIER? '=' expression ';'? ;
+// `let` defines a local value or proves a local fact without mutating the goal:
+//   let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)  (Lean: have bound : ... := ...)
+//   let fact: Proof[x > 0] = sorry                            (Lean: have fact : ... := by sorry)
+//   let fact = sorry                                          (Lean: have fact := by sorry)
+//   let invEps: Real = 1 / eps                                (Lean: let invEps : ℝ := 1 / eps)
+//   let invEps = 1 / eps                                      (Lean: let invEps := 1 / eps)
+//   let bound = ceilBound(1 / eps)                            (Lean: let bound := le_ceil(1 / eps))
+letStatement
+    : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'? # ProofLetAssert
+    | 'let' IDENTIFIER ':' typeName '=' expression ';'?                               # TypedLetAssign
+    | 'let' IDENTIFIER '=' 'sorry' ';'?                                               # SorryLetAssert
+    | 'let' IDENTIFIER '=' expression ';'?                                            # InferredLetAssign
+    ;
 
 // goal.rewrite(ha)   /   goal.fieldSimplify()
 goalStatement: 'goal' '.' IDENTIFIER '(' arguments? ')' ';'? ;

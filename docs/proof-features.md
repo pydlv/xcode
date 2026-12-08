@@ -22,11 +22,11 @@ Source (`samples/proof/OneOverNLimZero.proof`):
 ```
 proof OneOverNLimZero {
     goal.rewrite(SeqLim)
-    let eps: Real
-    let epsPos: Proof[eps > 0]
-    witness N = ceil(1 / eps) + 1
-    let n: Nat
-    let hn: Proof[n >= N]
+    take eps: Real
+    take epsPos: Proof[eps > 0]
+    take N = ceil(1 / eps) + 1
+    take n: Nat
+    take hn: Proof[n >= N]
     goal.rewrite(ha)
     goal.fieldSimplify()
     let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
@@ -41,7 +41,8 @@ Generated Lean:
 rewrite [SeqLim]
 intro (eps : ℝ)
 intro (epsPos : eps > 0)
-use ⌈1 / eps⌉₊ + 1
+let N := ⌈1 / eps⌉₊ + 1
+use N
 intro (n : ℕ)
 intro (hn : n ≥ N)
 rewrite [ha]
@@ -57,14 +58,17 @@ linarith [scaled, bound]
   `epsPos.le` are written in the source; the transpiler only respells them
   into Lean notation (`(↑n : ℝ)`, `(by exact_mod_cast hn)`, `epsPos.le`).
   Nothing is inserted automatically to make the output compile.
-- **Data types vs. proofs are visually distinct.** Uninitialized `let`
-  declarations introduce inputs from the goal (`let eps: Real` for data,
-  `let epsPos: Proof[eps > 0]` for hypotheses, transpiling to Lean 4's
-  parenthesized `intro (eps : ℝ)` and `intro (epsPos : eps > 0)`).
-  Initialized `let name: Proof[...] = term` proves a local fact (`have name : ... := ...`).
-  The `Proof[...]` annotation may be omitted (`let bound = ceilBound(1 / eps)`
-  transpiles to `have bound := le_ceil(1 / eps)`) whenever Lean can infer the
-  fact from the proof term.
+- **Goal-mutating `take` vs. local `let`.**
+  - `take` always pops off the front of the goal: `take eps: Real` and
+    `take epsPos: Proof[eps > 0]` peel `∀` / `→` (`intro (eps : ℝ)` and
+    `intro (epsPos : eps > 0)`), while `take N = ceil(1 / eps) + 1` supplies
+    a witness for `∃` (`let N := ⌈1 / eps⌉₊ + 1` followed by `use N`, or bare
+    `use ...` for anonymous `take = ...`).
+  - `let` never mutates the goal: `let bound: Proof[...] = term` proves a
+    local fact (`have bound : ... := ...`), `let invEps: Real = 1 / eps`
+    defines a typed local value (`let invEps : ℝ := 1 / eps`), and untyped
+    `let x = expr` emits Lean `let x := expr` (which works for both local
+    data values and inferred proof facts).
 - **Solver facts are explicit.** `solve by arithmetic [scaled, bound]`
   lists exactly the facts handed to `linarith`.
 - **An unfinished proof (`= sorry`)** generates `:= by sorry` with a TODO
@@ -94,24 +98,20 @@ Nat/Real distinction is exactly where Lean requires explicit casts.
 
 `LeanParser` covers the subset of Lean the generator emits:
 typed/proposition/plain `intro` (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`,
-`intro x`), `use`, `rewrite [...]`, `have ... := ...`, `linarith [...]`,
-standalone `field_simp` / `norm_num` / `simp`, and the expression forms
-(ceil `⌈x⌉₊`, typed casts `(↑x : ℝ)`, `(by exact_mod_cast h)`, member
-access, calls, arithmetic, comparisons). Lemma aliases, operators and
-solvers are respelled back through the inverse of the `LeanSyntax` tables
-(`le_ceil` -> `ceilBound`, `≥` -> `>=`, `linarith` -> `arithmetic`, ...).
-For any tactic block the generator emits, lean -> proof -> lean is the
-identity (covered by `LeanParserTest`).
+`intro x`), `let` (`let N := ...`, `let invEps : ℝ := ...`), `use`,
+`rewrite [...]`, `have ... := ...`, `linarith [...]`, standalone `field_simp` /
+`norm_num` / `simp`, and the expression forms (ceil `⌈x⌉₊`, typed casts
+`(↑x : ℝ)`, `(by exact_mod_cast h)`, member access, calls, arithmetic,
+comparisons). Lemma aliases, operators and solvers are respelled back through
+the inverse of the `LeanSyntax` tables (`le_ceil` -> `ceilBound`, `≥` -> `>=`,
+`linarith` -> `arithmetic`, ...). For any tactic block the generator emits,
+lean -> proof -> lean is the identity (covered by `LeanParserTest`).
 
-Typed `intro` binders (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`)
-round-trip losslessly back to `let eps: Real` and `let epsPos: Proof[eps > 0]`.
-Plain untyped `intro x` from hand-written Lean recovers as `let x`.
-
-One piece of information is erased by Lean's own tactics and cannot be
-recovered on the way back; everything else round-trips:
-
-- `use <expr>` carries no witness name, so a recovered witness is anonymous
-  (`witness = ...`).
+Typed `intro` binders (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`) and
+named witnesses (`let N := ...` followed by `use N`) round-trip losslessly
+back to `take eps: Real`, `take epsPos: Proof[eps > 0]`, and `take N = ...`.
+Plain untyped `intro x` and bare `use <expr>` from hand-written Lean recover
+as `take x` and `take = <expr>`.
 
 Known ambiguity: standalone `norm_num` / `field_simp` parse back as goal
 transforms, so `solve by numbers` / `solve by field` do not round-trip

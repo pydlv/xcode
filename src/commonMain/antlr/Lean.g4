@@ -20,6 +20,7 @@ program: tactic* EOF;
 
 tactic
     : introStatement
+    | letStatement
     | useStatement
     | rewriteStatement
     | haveStatement
@@ -39,7 +40,14 @@ introBinder
     | IDENTIFIER                          # PlainIntroBinder
     ;
 
-// use ⌈1 / eps⌉₊ + 1
+// let invEps : ℝ := 1 / eps
+// let N := ⌈1 / eps⌉₊ + 1
+letStatement
+    : 'let' IDENTIFIER ':' typeSymbol ':=' expression # TypedLet
+    | 'let' IDENTIFIER ':=' expression                # InferredLet
+    ;
+
+// use N  /  use ⌈1 / eps⌉₊ + 1
 useStatement: 'use' expression ;
 
 // rewrite [ha]

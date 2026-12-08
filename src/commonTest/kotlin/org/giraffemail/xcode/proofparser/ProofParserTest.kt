@@ -12,11 +12,11 @@ class ProofParserTest {
         val SAMPLE = """
             proof OneOverNLimZero {
                 goal.rewrite(SeqLim)
-                let eps: Real;
-                let epsPos: Proof[eps > 0];
-                witness N = ceil(1 / eps) + 1
-                let n: Nat
-                let hn: Proof[n >= N]
+                take eps: Real;
+                take epsPos: Proof[eps > 0];
+                take N = ceil(1 / eps) + 1
+                take n: Nat
+                take hn: Proof[n >= N]
                 goal.rewrite(ha)
                 goal.fieldSimplify()
                 let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
@@ -51,7 +51,7 @@ class ProofParserTest {
     }
 
     @Test
-    fun `test let intro keeps distinct Nat Real and Proposition types`() {
+    fun `test take intro keeps distinct Nat Real and Proposition types`() {
         val proof = parseProof(SAMPLE)
         val epsIntro = assertIs<IntroNode>(proof.body[1])
         assertEquals("eps", epsIntro.name)
@@ -75,7 +75,7 @@ class ProofParserTest {
     }
 
     @Test
-    fun `test witness value is ceil expression`() {
+    fun `test take witness value is ceil expression`() {
         val proof = parseProof(SAMPLE)
         val witness = assertIs<WitnessNode>(proof.body[3])
         assertEquals("N", witness.name)
@@ -110,24 +110,30 @@ class ProofParserTest {
     }
 
     @Test
-    fun `test let proof shorthand omits proposition`() {
+    fun `test local let value and shorthand bindings parse cleanly`() {
         val proof = parseProof(
             """
-            proof Shorthand {
+            proof LocalLets {
+                let invEps: Real = 1 / eps;
                 let bound = ceilBound(1 / eps);
                 let fact = sorry;
             }
             """.trimIndent()
         )
-        assertEquals(2, proof.body.size)
+        assertEquals(3, proof.body.size)
 
-        val bound = assertIs<AssertNode>(proof.body[0])
-        assertEquals("bound", bound.name)
-        assertEquals(null, bound.proposition)
-        val proofCall = assertIs<CallNode>(bound.proof)
+        val invEps = assertIs<AssignNode>(proof.body[0])
+        assertEquals("invEps", invEps.target.id)
+        assertEquals(CanonicalTypes.Real, invEps.typeInfo)
+        assertIs<BinaryOpNode>(invEps.value)
+
+        val bound = assertIs<AssignNode>(proof.body[1])
+        assertEquals("bound", bound.target.id)
+        assertEquals(CanonicalTypes.Unknown, bound.typeInfo)
+        val proofCall = assertIs<CallNode>(bound.value)
         assertEquals("ceilBound", assertIs<NameNode>(proofCall.func).id)
 
-        val fact = assertIs<AssertNode>(proof.body[1])
+        val fact = assertIs<AssertNode>(proof.body[2])
         assertEquals("fact", fact.name)
         assertEquals(null, fact.proposition)
         assertEquals(null, fact.proof)

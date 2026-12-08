@@ -54,6 +54,38 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         return ProofNode(name = ctx.proofName()?.text ?: "UnknownProof", body = body)
     }
 
+    override fun visitProofTakeIntro(ctx: AntlrProofParser.ProofTakeIntroContext): AstNode {
+        val proposition = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid proposition in take statement")
+        return IntroNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
+            typeInfo = CanonicalTypes.Proposition,
+            proposition = proposition
+        )
+    }
+
+    override fun visitTypedTakeIntro(ctx: AntlrProofParser.TypedTakeIntroContext): AstNode {
+        return IntroNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
+            typeInfo = resolveTypeName(ctx.typeName().text),
+            proposition = null
+        )
+    }
+
+    override fun visitPlainTakeIntro(ctx: AntlrProofParser.PlainTakeIntroContext): AstNode {
+        return IntroNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
+            typeInfo = CanonicalTypes.Unknown,
+            proposition = null
+        )
+    }
+
+    override fun visitTakeWitness(ctx: AntlrProofParser.TakeWitnessContext): AstNode {
+        val value = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in take witness statement")
+        return WitnessNode(name = ctx.IDENTIFIER()?.text ?: "", value = value)
+    }
+
     override fun visitProofLetAssert(ctx: AntlrProofParser.ProofLetAssertContext): AstNode {
         val expressions = ctx.expression()
         val proposition = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
@@ -63,25 +95,35 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         return AssertNode(name = ctx.IDENTIFIER()?.text ?: "", proposition = proposition, proof = proof)
     }
 
-    override fun visitInferredLetAssert(ctx: AntlrProofParser.InferredLetAssertContext): AstNode {
-        // Expression is absent when `= sorry` is supplied.
-        val proof = ctx.expression()?.let { visit(it) as? ExpressionNode }
-        return AssertNode(name = ctx.IDENTIFIER()?.text ?: "", proposition = null, proof = proof)
+    override fun visitSorryLetAssert(ctx: AntlrProofParser.SorryLetAssertContext): AstNode {
+        return AssertNode(name = ctx.IDENTIFIER()?.text ?: "", proposition = null, proof = null)
     }
 
-    override fun visitProofLetIntro(ctx: AntlrProofParser.ProofLetIntroContext): AstNode {
-        val proposition = visit(ctx.expression()) as? ExpressionNode
-            ?: UnknownNode("Invalid proposition in let statement")
-        return IntroNode(
-            name = ctx.IDENTIFIER()?.text ?: "",
-            typeInfo = CanonicalTypes.Proposition,
-            proposition = proposition
+    override fun visitTypedLetAssign(ctx: AntlrProofParser.TypedLetAssignContext): AstNode {
+        val name = ctx.IDENTIFIER()?.text ?: ""
+        val typeInfo = resolveTypeName(ctx.typeName().text)
+        val value = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in let statement")
+        return AssignNode(
+            target = NameNode(id = name, ctx = Store, typeInfo = typeInfo),
+            value = value,
+            typeInfo = typeInfo
         )
     }
 
-    override fun visitTypedLetIntro(ctx: AntlrProofParser.TypedLetIntroContext): AstNode {
-        val typeText = ctx.typeName().text
-        val resolvedType: TypeInfo = if (typeText == "Int") {
+    override fun visitInferredLetAssign(ctx: AntlrProofParser.InferredLetAssignContext): AstNode {
+        val name = ctx.IDENTIFIER()?.text ?: ""
+        val value = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in let statement")
+        return AssignNode(
+            target = NameNode(id = name, ctx = Store),
+            value = value,
+            typeInfo = CanonicalTypes.Unknown
+        )
+    }
+
+    private fun resolveTypeName(typeText: String): TypeInfo {
+        return if (typeText == "Int") {
             TypeDefinition.Custom("Int")
         } else {
             val canonical = CanonicalTypes.fromString(typeText)
@@ -91,25 +133,6 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
                 TypeDefinition.Custom(typeText)
             }
         }
-        return IntroNode(
-            name = ctx.IDENTIFIER()?.text ?: "",
-            typeInfo = resolvedType,
-            proposition = null
-        )
-    }
-
-    override fun visitPlainLetIntro(ctx: AntlrProofParser.PlainLetIntroContext): AstNode {
-        return IntroNode(
-            name = ctx.IDENTIFIER()?.text ?: "",
-            typeInfo = CanonicalTypes.Unknown,
-            proposition = null
-        )
-    }
-
-    override fun visitWitnessStatement(ctx: AntlrProofParser.WitnessStatementContext): AstNode {
-        val value = visit(ctx.expression()) as? ExpressionNode
-            ?: UnknownNode("Invalid expression in witness statement")
-        return WitnessNode(name = ctx.IDENTIFIER()?.text ?: "", value = value)
     }
 
     override fun visitGoalStatement(ctx: AntlrProofParser.GoalStatementContext): AstNode {

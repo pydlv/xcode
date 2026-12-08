@@ -106,7 +106,11 @@ class LeanGenerator : AbstractAstGenerator() {
     }
 
     override fun visitWitnessNode(node: WitnessNode): String {
-        return "use ${generateExpression(node.value)}"
+        return if (node.name.isNotEmpty()) {
+            "let ${node.name} := ${generateExpression(node.value)}\nuse ${node.name}"
+        } else {
+            "use ${generateExpression(node.value)}"
+        }
     }
 
     override fun visitAssertNode(node: AssertNode): String {
@@ -199,7 +203,11 @@ class LeanGenerator : AbstractAstGenerator() {
     }
 
     override fun visitAssignNode(node: AssignNode): String {
-        return "let ${node.target.id} := ${generateExpression(node.value)}"
+        return if (node.typeInfo != CanonicalTypes.Unknown) {
+            "let ${node.target.id} : ${formatType(node.typeInfo)} := ${generateExpression(node.value)}"
+        } else {
+            "let ${node.target.id} := ${generateExpression(node.value)}"
+        }
     }
 
     override fun visitCallStatementNode(node: CallStatementNode): String {

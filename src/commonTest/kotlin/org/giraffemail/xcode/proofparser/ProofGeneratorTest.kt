@@ -10,11 +10,11 @@ class ProofGeneratorTest {
         val source = """
             proof OneOverNLimZero {
                 goal.rewrite(SeqLim)
-                let eps: Real
-                let epsPos: Proof[eps > 0]
-                witness N = ceil(1 / eps) + 1
-                let n: Nat
-                let hn: Proof[n >= N]
+                take eps: Real
+                take epsPos: Proof[eps > 0]
+                take N = ceil(1 / eps) + 1
+                take n: Nat
+                take hn: Proof[n >= N]
                 goal.rewrite(ha)
                 goal.fieldSimplify()
                 let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
@@ -32,10 +32,11 @@ class ProofGeneratorTest {
     fun `test operator precedence and surface forms round-trip through ProofGenerator`() {
         val source = """
             proof EdgeCases {
-                let x
-                let z: Int
-                let g: Group
-                witness = (a + b) * (c - (d - e))
+                take x
+                take z: Int
+                take g: Group
+                let invEps: Real = 1 / eps
+                take = (a + b) * (c - (d - e))
                 let h1: Proof[1 / (eps * n) <= a * (b / c)] = sorry
                 let bound = ceilBound(1 / eps)
                 let omitted = sorry

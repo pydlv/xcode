@@ -78,11 +78,11 @@ class TranspilerCliTest {
         val proofSource = """
             proof OneOverNLimZero {
                 goal.rewrite(SeqLim)
-                let eps: Real
-                let epsPos: Proof[eps > 0]
-                witness N = ceil(1 / eps) + 1
-                let n: Nat
-                let hn: Proof[n >= N]
+                take eps: Real
+                take epsPos: Proof[eps > 0]
+                take N = ceil(1 / eps) + 1
+                take n: Nat
+                take hn: Proof[n >= N]
                 goal.rewrite(ha)
                 goal.fieldSimplify()
                 let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
@@ -96,7 +96,8 @@ class TranspilerCliTest {
             rewrite [SeqLim]
             intro (eps : ℝ)
             intro (epsPos : eps > 0)
-            use ⌈1 / eps⌉₊ + 1
+            let N := ⌈1 / eps⌉₊ + 1
+            use N
             intro (n : ℕ)
             intro (hn : n ≥ N)
             rewrite [ha]
@@ -106,28 +107,12 @@ class TranspilerCliTest {
             linarith [scaled, bound]
         """.trimIndent()
 
-        val expectedRecoveredProof = """
-            proof OneOverNLimZero {
-                goal.rewrite(SeqLim)
-                let eps: Real
-                let epsPos: Proof[eps > 0]
-                witness = ceil(1 / eps) + 1
-                let n: Nat
-                let hn: Proof[n >= N]
-                goal.rewrite(ha)
-                goal.fieldSimplify()
-                let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
-                let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)
-                solve by arithmetic [scaled, bound]
-            }
-        """.trimIndent()
-
         FileOperations.writeFileContent(proofInputPath, proofSource)
         cli.run(arrayOf("-t", "lean", "-o", leanOutputPath, proofInputPath))
         assertEquals(expectedLean, FileOperations.readFileContent(leanOutputPath))
 
         cli.run(arrayOf("-t", "proof", "-o", recoveredProofPath, leanOutputPath))
-        assertEquals(expectedRecoveredProof, FileOperations.readFileContent(recoveredProofPath))
+        assertEquals(proofSource, FileOperations.readFileContent(recoveredProofPath))
     }
 
     @Test
