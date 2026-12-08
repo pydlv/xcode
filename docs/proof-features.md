@@ -1,12 +1,14 @@
 # Proof Language and Lean Generation
 
 xcode can transpile a small, ergonomic proof language (`.proof`) to a
-Lean 4 tactic block. Lean is a **target-only** language: it can be
-generated, but Lean source is not parsed.
+Lean 4 tactic block, and parse the emitted Lean back: the two languages
+round-trip over the subset described under "Round trip" below.
 
 ```bash
 xcode -t lean samples/proof/OneOverNLimZero.proof
 # writes samples/proof/OneOverNLimZero.lean
+xcode -s lean -t proof samples/proof/OneOverNLimZero.lean
+# writes samples/proof/OneOverNLimZero.proof (recovered form, see below)
 ```
 
 The output is a tactic block meant to be pasted after `:= by` in a theorem
@@ -67,8 +69,40 @@ revised without touching the semantics or the Lean output:
 | AST -> surface syntax (round-trip) | `src/commonMain/kotlin/org/giraffemail/xcode/proofparser/ProofGenerator.kt` |
 | Shared proof AST nodes | `src/commonMain/kotlin/org/giraffemail/xcode/ast/AstNodes.kt` (`ProofNode`, `IntroNode`, `WitnessNode`, `AssertNode`, `GoalTransformNode`, `SolveNode`) |
 | AST -> Lean | `src/commonMain/kotlin/org/giraffemail/xcode/leanparser/LeanGenerator.kt` |
-| Lean spellings (tactic/lemma/operator names, cast notation) | the `LeanSyntax` table at the top of `LeanGenerator.kt` |
+| Lean spellings (tactic/lemma/operator names, cast notation) | the `LeanSyntax` table at the top of `LeanGenerator.kt` (the Lean parser inverts the same tables) |
+| Lean grammar (which tactic blocks can be parsed back) | `src/commonMain/antlr/Lean.g4` |
+| Lean -> AST | `src/commonMain/kotlin/org/giraffemail/xcode/leanparser/LeanParser.kt` |
 
 `Nat` and `Real` are distinct types in the AST (`CanonicalTypes.Natural` /
 `CanonicalTypes.Real`); they are *not* collapsed into `Number`, because the
 Nat/Real distinction is exactly where Lean requires explicit casts.
+
+## Round trip (Lean -> proof)
+
+`LeanParser` covers exactly the subset of Lean the generator emits:
+`intro`, `use`, `rewrite [...]`, `have ... := ...`, `linarith [...]`,
+standalone `field_simp` / `norm_num` / `simp`, and the expression forms
+(ceil `⌈x⌉₊`, typed casts `(↑x : ℝ)`, `(by exact_mod_cast h)`, member
+access, calls, arithmetic, comparisons). Lemma aliases, operators and
+solvers are respelled back through the inverse of the `LeanSyntax` tables
+(`le_ceil` -> `ceilBound`, `≥` -> `>=`, `linarith` -> `arithmetic`, ...).
+For any tactic block the generator emits, lean -> proof -> lean is the
+identity (covered by `LeanParserTest`).
+
+Two pieces of information are erased by Lean's own tactics and cannot be
+recovered on the way back; everything else round-trips:
+
+- `intro eps epsPos` carries no type and no hypothesis proposition, so a
+  recovered intro uses the plain surface form (`intro eps epsPos`) instead
+  of `intro eps: Real where epsPos: eps > 0`.
+- `use <expr>` carries no witness name, so a recovered witness is anonymous
+  (`witness = ...`).
+
+Known ambiguity: standalone `norm_num` / `field_simp` parse back as goal
+transforms, so `solve by numbers` / `solve by field` do not round-trip
+(they come back as `goal.normalizeNumbers()` / `goal.fieldSimplify()`).
+
+Parsing arbitrary Lean is out of scope: Lean's full syntax is
+macro-extensible, and tactics or terms outside the emitted subset will not
+parse. The proof name is recovered from the generator's header comment
+when present, and defaults to `Proof`.

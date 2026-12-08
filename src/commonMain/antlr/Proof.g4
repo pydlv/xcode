@@ -27,10 +27,18 @@ proofStatement
     ;
 
 // intro eps: Real where epsPos: eps > 0
-introStatement: 'intro' IDENTIFIER ':' typeName ('where' IDENTIFIER ':' expression)? ';'? ;
+// The plain form (intro eps epsPos) is what an intro recovered from Lean
+// looks like: Lean's intro tactic erases the type and the hypothesis
+// proposition, leaving only the names.
+introStatement
+    : 'intro' IDENTIFIER ':' typeName ('where' IDENTIFIER ':' expression)? ';'?
+    | 'intro' IDENTIFIER IDENTIFIER? ';'?
+    ;
 
 // witness N = ceil(1 / eps) + 1
-witnessStatement: 'witness' IDENTIFIER '=' expression ';'? ;
+// The name is optional: Lean's `use` erases it, so a witness recovered from
+// Lean is anonymous (witness = ...).
+witnessStatement: 'witness' IDENTIFIER? '=' expression ';'? ;
 
 // assert scaled: eps * Real(n) >= eps * Real(N) by mulMono(cast(hn), epsPos.le)
 assertStatement: 'assert' IDENTIFIER ':' expression ('by' expression)? ';'? ;

@@ -56,16 +56,27 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
 
     override fun visitIntroStatement(ctx: AntlrProofParser.IntroStatementContext): AstNode {
         val name = ctx.IDENTIFIER(0)?.text ?: ""
-        val typeInfo = CanonicalTypes.fromString(ctx.typeName().text)
-        // Optional: `where <hypName>: <proposition>`
-        val hypName = if (ctx.IDENTIFIER().size > 1) ctx.IDENTIFIER(1)?.text else null
-        val hypothesis = ctx.expression()?.let { visit(it) as? ExpressionNode }
-        return IntroNode(
-            name = name,
-            typeInfo = typeInfo,
-            hypothesisName = hypName,
-            hypothesis = hypothesis
-        )
+        val typeName = ctx.typeName()
+        return if (typeName != null) {
+            // Typed form: `intro eps: Real where epsPos: eps > 0`
+            val hypName = if (ctx.IDENTIFIER().size > 1) ctx.IDENTIFIER(1)?.text else null
+            val hypothesis = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            IntroNode(
+                name = name,
+                typeInfo = CanonicalTypes.fromString(typeName.text),
+                hypothesisName = hypName,
+                hypothesis = hypothesis
+            )
+        } else {
+            // Plain form (what an intro recovered from Lean looks like):
+            // `intro eps epsPos` — names only, no type or proposition.
+            IntroNode(
+                name = name,
+                typeInfo = CanonicalTypes.Unknown,
+                hypothesisName = if (ctx.IDENTIFIER().size > 1) ctx.IDENTIFIER(1)?.text else null,
+                hypothesis = null
+            )
+        }
     }
 
     override fun visitWitnessStatement(ctx: AntlrProofParser.WitnessStatementContext): AstNode {

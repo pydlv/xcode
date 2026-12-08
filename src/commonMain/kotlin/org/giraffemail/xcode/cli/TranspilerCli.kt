@@ -29,8 +29,8 @@ class TranspilerCli {
         "java" to LanguageConfig("Java", listOf("java"), JavaParser::parseWithNativeMetadata) { ast -> JavaGenerator().generateWithNativeMetadata(ast) },
         "typescript" to LanguageConfig("TypeScript", listOf("ts"), TypeScriptParser::parseWithNativeMetadata) { ast -> TypeScriptGenerator().generateWithNativeMetadata(ast) },
         "proof" to LanguageConfig("Proof", listOf("proof"), ProofParser::parseWithNativeMetadata) { ast -> ProofGenerator().generateWithNativeMetadata(ast) },
-        // Lean is target-only: its parser stub throws a clear error if Lean is
-        // ever selected as a source language.
+        // Lean is bidirectional with the proof language: LeanParser covers
+        // the subset of tactic blocks that LeanGenerator emits (see Lean.g4).
         "lean" to LanguageConfig("Lean", listOf("lean"), LeanParser::parseWithNativeMetadata) { ast -> LeanGenerator().generateWithNativeMetadata(ast) }
     )
     

@@ -67,7 +67,7 @@ xcode --help
 - `java` - Java files (.java)
 - `typescript` - TypeScript files (.ts)
 - `proof` - Proof files (.proof) - an ergonomic proof syntax; see [docs/proof-features.md](docs/proof-features.md)
-- `lean` - Lean files (.lean) - **target only** (generated from `proof`, never parsed)
+- `lean` - Lean files (.lean) - bidirectional with `proof` over the emitted tactic subset
 
 ### Transpilation Examples
 

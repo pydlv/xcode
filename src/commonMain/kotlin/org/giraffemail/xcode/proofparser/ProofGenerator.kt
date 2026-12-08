@@ -26,6 +26,15 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitIntroNode(node: IntroNode): String {
+        // Plain form for intros without type information (e.g. recovered
+        // from Lean, whose intro tactic erases types and propositions).
+        if (node.typeInfo == CanonicalTypes.Unknown) {
+            return if (node.hypothesisName != null && node.hypothesis == null) {
+                "intro ${node.name} ${node.hypothesisName}"
+            } else {
+                "intro ${node.name}"
+            }
+        }
         val base = "intro ${node.name}: ${formatType(node.typeInfo)}"
         return if (node.hypothesisName != null && node.hypothesis != null) {
             "$base where ${node.hypothesisName}: ${generateExpression(node.hypothesis)}"
@@ -35,7 +44,12 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitWitnessNode(node: WitnessNode): String {
-        return "witness ${node.name} = ${generateExpression(node.value)}"
+        // Anonymous form for witnesses recovered from Lean's `use`.
+        return if (node.name.isEmpty()) {
+            "witness = ${generateExpression(node.value)}"
+        } else {
+            "witness ${node.name} = ${generateExpression(node.value)}"
+        }
     }
 
     override fun visitAssertNode(node: AssertNode): String {
