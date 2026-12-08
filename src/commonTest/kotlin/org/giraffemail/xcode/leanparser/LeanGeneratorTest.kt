@@ -97,7 +97,7 @@ class LeanGeneratorTest {
             proof Precedence {
                 take z: Int
                 take g: Group
-                take = (a + b) * (c - (d - e))
+                take _ = (a + b) * (c - (d - e))
                 let h1: Proof[1 / (eps * n) <= Real(n + 1)] = f(a * (b / c))
                 let h2: Proof[Nat(k) == Int(m)] = h
                 let h3: Proof[x != y] = h

@@ -82,6 +82,11 @@ class ProofParserTest {
         val sum = assertIs<BinaryOpNode>(witness.value)
         assertEquals("+", sum.op)
         assertIs<CallNode>(sum.left)
+
+        val anonProof = parseProof("proof Anon { take _ = ceil(1 / eps) + 1 }")
+        val anonWitness = assertIs<WitnessNode>(anonProof.body.single())
+        assertEquals("", anonWitness.name)
+        assertIs<BinaryOpNode>(anonWitness.value)
     }
 
     @Test

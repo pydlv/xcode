@@ -63,7 +63,7 @@ linarith [scaled, bound]
     `take epsPos: Proof[eps > 0]` peel `∀` / `→` (`intro (eps : ℝ)` and
     `intro (epsPos : eps > 0)`), while `take N = ceil(1 / eps) + 1` supplies
     a witness for `∃` (`let N := ⌈1 / eps⌉₊ + 1` followed by `use N`, or bare
-    `use ...` for anonymous `take = ...`).
+    `use ...` for anonymous `take _ = ...`).
   - `let` never mutates the goal: `let bound: Proof[...] = term` proves a
     local fact (`have bound : ... := ...`), `let invEps: Real = 1 / eps`
     defines a typed local value (`let invEps : ℝ := 1 / eps`), and untyped
@@ -111,7 +111,7 @@ Typed `intro` binders (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`) and
 named witnesses (`let N := ...` followed by `use N`) round-trip losslessly
 back to `take eps: Real`, `take epsPos: Proof[eps > 0]`, and `take N = ...`.
 Plain untyped `intro x` and bare `use <expr>` from hand-written Lean recover
-as `take x` and `take = <expr>`.
+as `take x` and `take _ = <expr>`.
 
 Known ambiguity: standalone `norm_num` / `field_simp` parse back as goal
 transforms, so `solve by numbers` / `solve by field` do not round-trip

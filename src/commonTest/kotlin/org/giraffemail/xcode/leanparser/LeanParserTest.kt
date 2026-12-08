@@ -167,7 +167,7 @@ class LeanParserTest {
                 take g: Group
                 let invEps: Real = 1 / eps
                 let bound = ceilBound(1 / eps)
-                take = (a + b) * (c - (d - e))
+                take _ = (a + b) * (c - (d - e))
                 let h1: Proof[1 / (eps * n) <= Real(n + 1)] = sorry
                 let h2: Proof[Nat(k) == Int(m)] = f(a * (b / c))
                 let h3: Proof[x != y] = h

@@ -36,7 +36,7 @@ class ProofGeneratorTest {
                 take z: Int
                 take g: Group
                 let invEps: Real = 1 / eps
-                take = (a + b) * (c - (d - e))
+                take _ = (a + b) * (c - (d - e))
                 let h1: Proof[1 / (eps * n) <= a * (b / c)] = sorry
                 let bound = ceilBound(1 / eps)
                 let omitted = sorry

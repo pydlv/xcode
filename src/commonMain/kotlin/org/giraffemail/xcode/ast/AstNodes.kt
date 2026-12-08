@@ -145,7 +145,7 @@ data class IntroNode(
 ) : StatementNode
 
 // Provide the witness for an existential goal.
-// Surface example: `take N = ceil(1 / eps) + 1` (or anonymous `take = ...`)
+// Surface example: `take N = ceil(1 / eps) + 1` (or anonymous `take _ = ...`)
 data class WitnessNode(
     val name: String,
     val value: ExpressionNode

@@ -37,12 +37,9 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitWitnessNode(node: WitnessNode): String {
-        // Anonymous form for witnesses recovered from bare Lean `use`.
-        return if (node.name.isEmpty()) {
-            "take = ${generateExpression(node.value)}"
-        } else {
-            "take ${node.name} = ${generateExpression(node.value)}"
-        }
+        // Discard `_` for anonymous witnesses recovered from bare Lean `use`.
+        val target = node.name.ifEmpty { "_" }
+        return "take $target = ${generateExpression(node.value)}"
     }
 
     override fun visitAssertNode(node: AssertNode): String {
