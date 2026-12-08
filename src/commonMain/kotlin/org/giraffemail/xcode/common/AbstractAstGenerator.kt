@@ -41,6 +41,19 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                 is ModuleNode -> {
                     node.body.forEach { collectFromNode(it) }
                 }
+                is ProofNode -> {
+                    node.body.forEach { collectFromNode(it) }
+                }
+                is AssertNode -> {
+                    collectFromNode(node.proposition)
+                    node.proof?.let { collectFromNode(it) }
+                }
+                is WitnessNode -> {
+                    collectFromNode(node.value)
+                }
+                is GoalTransformNode -> {
+                    node.args.forEach { collectFromNode(it) }
+                }
                 is FunctionDefNode -> {
                     // Extract function metadata with native TypeInfo
                     val returnType = node.returnType
@@ -174,8 +187,45 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is IfNode -> visitIfNode(statement)
             is ForLoopNode -> visitForLoopNode(statement)
             is ReturnNode -> visitReturnNode(statement)
+            is ProofNode -> visitProofNode(statement)
+            is IntroNode -> visitIntroNode(statement)
+            is WitnessNode -> visitWitnessNode(statement)
+            is AssertNode -> visitAssertNode(statement)
+            is GoalTransformNode -> visitGoalTransformNode(statement)
+            is SolveNode -> visitSolveNode(statement)
             is UnknownNode -> visitUnknownNode(statement)
         }
+    }
+
+    // --- Proof node generation ---
+    // Open (not part of AstGeneratorVisitor) so the existing language
+    // generators do not have to implement proof support. The default
+    // rendering is a comment; generators that target proof-aware languages
+    // (Lean, the proof language itself) override these.
+
+    open fun visitProofNode(node: ProofNode): String {
+        val body = node.body.joinToString("\n") { generateStatement(it) }
+        return "// proof ${node.name}\n$body"
+    }
+
+    open fun visitIntroNode(node: IntroNode): String {
+        return "// intro ${node.name}"
+    }
+
+    open fun visitWitnessNode(node: WitnessNode): String {
+        return "// witness ${node.name} = ${generateExpression(node.value)}"
+    }
+
+    open fun visitAssertNode(node: AssertNode): String {
+        return "// assert ${node.name}: ${generateExpression(node.proposition)}"
+    }
+
+    open fun visitGoalTransformNode(node: GoalTransformNode): String {
+        return "// goal.${node.transform}"
+    }
+
+    open fun visitSolveNode(node: SolveNode): String {
+        return "// solve by ${node.solver}"
     }
 
     // Dispatch for expression-level nodes

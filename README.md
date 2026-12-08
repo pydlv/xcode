@@ -66,6 +66,8 @@ xcode --help
 - `javascript` - JavaScript files (.js, .mjs) 
 - `java` - Java files (.java)
 - `typescript` - TypeScript files (.ts)
+- `proof` - Proof files (.proof) - an ergonomic proof syntax; see [docs/proof-features.md](docs/proof-features.md)
+- `lean` - Lean files (.lean) - **target only** (generated from `proof`, never parsed)
 
 ### Transpilation Examples
 

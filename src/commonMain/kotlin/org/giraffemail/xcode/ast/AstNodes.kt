@@ -10,8 +10,16 @@ enum class CanonicalTypes : TypeInfo {
     Boolean,
     Void,
     Any,
+    // Proof-oriented numeric types. These are kept distinct from Number on
+    // purpose: in Lean, Nat and Real are different types and mixing them is
+    // exactly where explicit casts are required. Collapsing them into Number
+    // (as int/float/double are above) would erase that distinction.
+    Natural,
+    Real,
+    // The type of a proposition / hypothesis in a proof.
+    Proposition,
     Unknown;
-    
+
     companion object {
         // Minimal fromString support for backward compatibility during transition
         fun fromString(type: String): CanonicalTypes = when (type.lowercase()) {
@@ -20,6 +28,9 @@ enum class CanonicalTypes : TypeInfo {
             "boolean", "bool" -> Boolean
             "void" -> Void
             "any" -> Any
+            "nat", "natural" -> Natural
+            "real" -> Real
+            "prop", "proposition" -> Proposition
             else -> Unknown
         }
     }
@@ -107,6 +118,62 @@ data class ForLoopNode(
     val iter: ExpressionNode,            // The iterable expression (e.g., 'items' in 'for i in items') 
     val body: List<StatementNode>,       // Statements to execute in the loop body
     val orelse: List<StatementNode> = emptyList()  // Optional else clause (Python only)
+) : StatementNode
+
+// --- Proof Nodes ---
+// These nodes model a tactic-style proof independently of any one surface
+// syntax. The proof language's parser produces them, the Lean generator
+// consumes them, and the proof language's own generator can render them back.
+// If the surface syntax is revised later, only the parser/generator for that
+// syntax should need to change; these nodes are the stable semantics.
+
+// A whole named proof: `proof SeqLim { ... }`
+data class ProofNode(
+    val name: String,
+    val body: List<StatementNode>
+) : StatementNode
+
+// Bring a variable (and optionally a named hypothesis about it) into scope.
+// Surface example: `intro eps: Real where epsPos: eps > 0`
+// The type is carried as metadata for the transpiler; Lean's `intro` tactic
+// does not take it, so generators may or may not render it.
+data class IntroNode(
+    val name: String,
+    val typeInfo: TypeInfo = CanonicalTypes.Unknown,
+    val hypothesisName: String? = null,
+    val hypothesis: ExpressionNode? = null
+) : StatementNode
+
+// Provide the witness for an existential goal.
+// Surface example: `witness N = ceil(1 / eps) + 1`
+data class WitnessNode(
+    val name: String,
+    val value: ExpressionNode
+) : StatementNode
+
+// Assert a named intermediate fact, with an optional explicit proof term.
+// Surface example: `assert scaled: eps * Real(n) >= eps * Real(N) by mulMono(cast(hn), epsPos.le)`
+// Casts and weakenings (e.g. `.le`) are written explicitly in the source;
+// no generator inserts them automatically.
+data class AssertNode(
+    val name: String,
+    val proposition: ExpressionNode,
+    val proof: ExpressionNode? = null
+) : StatementNode
+
+// Apply a named transformation to the current goal.
+// Surface examples: `goal.rewrite(ha)`, `goal.fieldSimplify()`
+data class GoalTransformNode(
+    val transform: String,
+    val args: List<ExpressionNode> = emptyList()
+) : StatementNode
+
+// Close (or advance) the goal with a solver, optionally naming the facts it
+// may use. The facts are always listed explicitly in the source.
+// Surface example: `solve by arithmetic [scaled, bound]`
+data class SolveNode(
+    val solver: String,
+    val facts: List<String> = emptyList()
 ) : StatementNode
 
 data class CallNode(

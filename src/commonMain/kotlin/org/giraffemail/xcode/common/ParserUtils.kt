@@ -127,6 +127,25 @@ object ParserUtils {
                 is CallStatementNode -> {
                     assignments.addAll(collectAssignmentNodes(node.call))
                 }
+                is ProofNode -> {
+                    node.body.forEach { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is IntroNode -> {
+                    node.hypothesis?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is WitnessNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.value))
+                }
+                is AssertNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.proposition))
+                    node.proof?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is GoalTransformNode -> {
+                    node.args.forEach { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is SolveNode -> {
+                    // No expressions to collect from a solver invocation.
+                }
                 is BinaryOpNode -> {
                     assignments.addAll(collectAssignmentNodes(node.left))
                     assignments.addAll(collectAssignmentNodes(node.right))

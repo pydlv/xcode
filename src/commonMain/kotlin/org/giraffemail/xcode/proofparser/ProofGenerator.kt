@@ -1,0 +1,112 @@
+package org.giraffemail.xcode.proofparser
+
+import org.giraffemail.xcode.ast.*
+import org.giraffemail.xcode.common.AbstractAstGenerator
+
+/**
+ * Renders the shared proof AST back into the "proof" surface syntax.
+ *
+ * This is the other half of the syntax layer (with Proof.g4 / ProofParser):
+ * when the surface syntax is revised, this generator changes with it, while
+ * the AST and the Lean generator stay untouched.
+ */
+class ProofGenerator : AbstractAstGenerator() {
+
+    override fun getStatementSeparator(): String = "\n"
+
+    override fun getStatementTerminator(): String = ""
+
+    override fun formatStringLiteral(value: String): String = "\"$value\""
+
+    override fun formatFunctionName(name: String): String = name
+
+    override fun visitProofNode(node: ProofNode): String {
+        val body = node.body.joinToString("\n") { "    " + generateStatement(it) }
+        return "proof ${node.name} {\n$body\n}"
+    }
+
+    override fun visitIntroNode(node: IntroNode): String {
+        val base = "intro ${node.name}: ${formatType(node.typeInfo)}"
+        return if (node.hypothesisName != null && node.hypothesis != null) {
+            "$base where ${node.hypothesisName}: ${generateExpression(node.hypothesis)}"
+        } else {
+            base
+        }
+    }
+
+    override fun visitWitnessNode(node: WitnessNode): String {
+        return "witness ${node.name} = ${generateExpression(node.value)}"
+    }
+
+    override fun visitAssertNode(node: AssertNode): String {
+        val base = "assert ${node.name}: ${generateExpression(node.proposition)}"
+        return if (node.proof != null) {
+            "$base by ${generateExpression(node.proof)}"
+        } else {
+            base
+        }
+    }
+
+    override fun visitGoalTransformNode(node: GoalTransformNode): String {
+        val args = generateArgumentList(node.args)
+        return "goal.${node.transform}($args)"
+    }
+
+    override fun visitSolveNode(node: SolveNode): String {
+        return if (node.facts.isNotEmpty()) {
+            "solve by ${node.solver} [${node.facts.joinToString(", ")}]"
+        } else {
+            "solve by ${node.solver}"
+        }
+    }
+
+    private fun formatType(typeInfo: TypeInfo): String {
+        return when (typeInfo) {
+            CanonicalTypes.Natural -> "Nat"
+            CanonicalTypes.Real -> "Real"
+            CanonicalTypes.Number -> "Number"
+            CanonicalTypes.String -> "String"
+            CanonicalTypes.Boolean -> "Boolean"
+            CanonicalTypes.Proposition -> "Prop"
+            else -> "Unknown"
+        }
+    }
+
+    // --- Nodes outside the proof language: minimal renderings so the ---
+    // --- shared generator base class can be satisfied.                ---
+
+    override fun visitPrintNode(node: PrintNode): String {
+        return "print(${generateExpression(node.expression)})"
+    }
+
+    override fun visitClassDefNode(node: ClassDefNode): String {
+        return "// unsupported in proof language: class ${node.name}"
+    }
+
+    override fun visitFunctionDefNode(node: FunctionDefNode): String {
+        return "// unsupported in proof language: function ${node.name}"
+    }
+
+    override fun visitAssignNode(node: AssignNode): String {
+        return "${node.target.id} = ${generateExpression(node.value)}"
+    }
+
+    override fun visitCallStatementNode(node: CallStatementNode): String {
+        return generateExpression(node.call)
+    }
+
+    override fun visitReturnNode(node: ReturnNode): String {
+        return node.value?.let { "return ${generateExpression(it)}" } ?: "return"
+    }
+
+    override fun visitCallNode(node: CallNode): String {
+        val funcString = generateExpression(node.func)
+        return "$funcString(${generateArgumentList(node.args)})"
+    }
+
+    override fun visitMemberExpressionNode(node: MemberExpressionNode): String {
+        val objStr = generateExpression(node.obj)
+        val propStr = if (node.property is NameNode) node.property.id else generateExpression(node.property)
+        return "$objStr.$propStr"
+    }
+}
