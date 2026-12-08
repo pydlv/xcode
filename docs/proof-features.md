@@ -1,26 +1,30 @@
 # Proof Language and Lean Generation
 
-xcode can transpile a small, ergonomic proof language (`.proof`) to a
-Lean 4 tactic block, and parse the emitted Lean back: the two languages
+xcode can transpile a small, ergonomic proof language (`.proof`) to Lean 4
+`theorem` declarations, and parse the emitted Lean back: the two languages
 round-trip over the subset described under "Round trip" below.
 
 ```bash
 xcode -t lean samples/proof/OneOverNLimZero.proof
 # writes samples/proof/OneOverNLimZero.lean
 xcode -s lean -t proof samples/proof/OneOverNLimZero.lean
-# writes samples/proof/OneOverNLimZero.proof (recovered form, see below)
+# writes samples/proof/OneOverNLimZero.proof (round-trips losslessly)
 ```
 
-The output is a tactic block meant to be pasted after `:= by` in a theorem
-statement. The theorem statement itself (objects, assumptions such as `ha`)
-lives outside the transpiler.
+Each `.proof` file declares its initial scope (parameters) and starting goal
+as a typed function signature, transpiling directly to a Lean 4 `theorem`
+with a `:= by` tactic body. External imports and definitions (such as
+`SeqLim`) live outside the transpiler.
 
 ## Example
 
 Source (`samples/proof/OneOverNLimZero.proof`):
 
 ```
-proof OneOverNLimZero {
+proof OneOverNLimZero(
+    a: (Nat) => Real,
+    ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+): Proof[SeqLim(a, 0)] {
     goal.rewrite(SeqLim)
     take eps: Real
     take epsPos: Proof[eps > 0]
@@ -37,23 +41,31 @@ proof OneOverNLimZero {
 
 Generated Lean:
 
-```
-rewrite [SeqLim]
-intro (eps : ℝ)
-intro (epsPos : eps > 0)
-let N := ⌈1 / eps⌉₊ + 1
-use N
-intro (n : ℕ)
-intro (hn : n ≥ N)
-rewrite [ha]
-field_simp
-have bound : 1 / eps < (↑N : ℝ) := le_ceil(1 / eps)
-have scaled : eps * (↑n : ℝ) ≥ eps * (↑N : ℝ) := mul_le_mul_of_nonneg_left((by exact_mod_cast hn), epsPos.le)
-linarith [scaled, bound]
+```lean
+theorem OneOverNLimZero
+    (a : ℕ → ℝ)
+    (ha : ∀ n : ℕ, a n = 1 / (↑n : ℝ)) :
+    SeqLim a 0 := by
+  rewrite [SeqLim]
+  intro (eps : ℝ)
+  intro (epsPos : eps > 0)
+  let N := ⌈1 / eps⌉₊ + 1
+  use N
+  intro (n : ℕ)
+  intro (hn : n ≥ N)
+  rewrite [ha]
+  field_simp
+  have bound : 1 / eps < (↑N : ℝ) := le_ceil (1 / eps)
+  have scaled : eps * (↑n : ℝ) ≥ eps * (↑N : ℝ) := mul_le_mul_of_nonneg_left (by exact_mod_cast hn) epsPos.le
+  linarith [scaled, bound]
 ```
 
 ## Design rules
 
+- **Typed proof header.** Every `proof Name(params): Proof[goal] { ... }`
+  explicitly types the starting scope (`a: (Nat) => Real`, `ha: Proof[...]`)
+  and the starting goal (`Proof[SeqLim(a, 0)]`), transpiling directly to a
+  Lean 4 `theorem` signature.
 - **Casts and weakenings are explicit.** `Real(n)`, `cast(hn)` and
   `epsPos.le` are written in the source; the transpiler only respells them
   into Lean notation (`(↑n : ℝ)`, `(by exact_mod_cast hn)`, `epsPos.le`).
@@ -84,10 +96,10 @@ revised without touching the semantics or the Lean output:
 | Grammar | `src/commonMain/antlr/Proof.g4` |
 | Grammar -> AST | `src/commonMain/kotlin/org/giraffemail/xcode/proofparser/ProofParser.kt` |
 | AST -> surface syntax (round-trip) | `src/commonMain/kotlin/org/giraffemail/xcode/proofparser/ProofGenerator.kt` |
-| Shared proof AST nodes | `src/commonMain/kotlin/org/giraffemail/xcode/ast/AstNodes.kt` (`ProofNode`, `IntroNode`, `WitnessNode`, `AssertNode`, `GoalTransformNode`, `SolveNode`) |
+| Shared proof AST nodes | `src/commonMain/kotlin/org/giraffemail/xcode/ast/AstNodes.kt` (`ProofNode`, `ProofParam`, `IntroNode`, `WitnessNode`, `AssertNode`, `GoalTransformNode`, `SolveNode`, `QuantifierNode`) |
 | AST -> Lean | `src/commonMain/kotlin/org/giraffemail/xcode/leanparser/LeanGenerator.kt` |
 | Lean spellings (tactic/lemma/operator names, cast notation) | the `LeanSyntax` table at the top of `LeanGenerator.kt` (the Lean parser inverts the same tables) |
-| Lean grammar (which tactic blocks can be parsed back) | `src/commonMain/antlr/Lean.g4` |
+| Lean grammar (which theorem / tactic blocks can be parsed back) | `src/commonMain/antlr/Lean.g4` |
 | Lean -> AST | `src/commonMain/kotlin/org/giraffemail/xcode/leanparser/LeanParser.kt` |
 
 `Nat` and `Real` are distinct types in the AST (`CanonicalTypes.Natural` /
@@ -96,16 +108,20 @@ Nat/Real distinction is exactly where Lean requires explicit casts.
 
 ## Round trip (Lean -> proof)
 
-`LeanParser` covers the subset of Lean the generator emits:
+`LeanParser` covers both full `theorem Name (params) : goal := by ...`
+declarations and standalone tactic blocks over the emitted Lean subset:
 typed/proposition/plain `intro` (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`,
 `intro x`), `let` (`let N := ...`, `let invEps : ℝ := ...`), `use`,
 `rewrite [...]`, `have ... := ...`, `linarith [...]`, standalone `field_simp` /
-`norm_num` / `simp`, and the expression forms (ceil `⌈x⌉₊`, typed casts
-`(↑x : ℝ)`, `(by exact_mod_cast h)`, member access, calls, arithmetic,
-comparisons). Lemma aliases, operators and solvers are respelled back through
-the inverse of the `LeanSyntax` tables (`le_ceil` -> `ceilBound`, `≥` -> `>=`,
-`linarith` -> `arithmetic`, ...). For any tactic block the generator emits,
-lean -> proof -> lean is the identity (covered by `LeanParserTest`).
+`norm_num` / `simp`, quantifiers (`∀` / `∃`), function types (`ℕ → ℝ`),
+curried application (`SeqLim a 0`, `le_ceil (1 / eps)`), and the expression
+forms (ceil `⌈x⌉₊`, typed casts `(↑x : ℝ)`, `(by exact_mod_cast h)`, member
+access, arithmetic, comparisons). Lemma aliases, operators and solvers are
+respelled back through the inverse of the `LeanSyntax` tables
+(`le_ceil` -> `ceilBound`, `≥` -> `>=`, `linarith` -> `arithmetic`, ...).
+For any theorem the generator emits, `proof -> lean -> proof` and
+`lean -> proof -> lean` are both the identity (covered by `LeanParserTest`
+and `TranspilerCliTest`).
 
 Typed `intro` binders (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`) and
 named witnesses (`let N := ...` followed by `use N`) round-trip losslessly
@@ -119,5 +135,6 @@ transforms, so `solve by numbers` / `solve by field` do not round-trip
 
 Parsing arbitrary Lean is out of scope: Lean's full syntax is
 macro-extensible, and tactics or terms outside the emitted subset will not
-parse. The proof name is recovered from the generator's header comment
-when present, and defaults to `Proof`.
+parse. For standalone tactic blocks without a `theorem` header, the proof name
+is recovered from the generator's header comment when present and defaults to
+`Proof`.

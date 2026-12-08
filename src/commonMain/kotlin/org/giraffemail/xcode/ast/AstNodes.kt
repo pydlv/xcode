@@ -41,12 +41,14 @@ sealed class TypeDefinition : TypeInfo {
     data class Simple(val type: CanonicalTypes) : TypeDefinition()
     data class Tuple(val elementTypes: List<CanonicalTypes>) : TypeDefinition()
     data class Array(val elementType: CanonicalTypes, val isHomogeneous: Boolean = true) : TypeDefinition()
+    data class Function(val paramType: TypeInfo, val returnType: TypeInfo) : TypeDefinition()
     data class Custom(val typeName: String) : TypeDefinition()
     data object Unknown : TypeDefinition()
     
     companion object {
         fun tuple(vararg types: CanonicalTypes): TypeDefinition = Tuple(types.toList())
         fun array(elementType: CanonicalTypes, homogeneous: Boolean = true): TypeDefinition = Array(elementType, homogeneous)
+        fun function(paramType: TypeInfo, returnType: TypeInfo): TypeDefinition = Function(paramType, returnType)
         fun custom(typeName: String): TypeDefinition = Custom(typeName)
     }
 }
@@ -127,9 +129,21 @@ data class ForLoopNode(
 // If the surface syntax is revised later, only the parser/generator for that
 // syntax should need to change; these nodes are the stable semantics.
 
-// A whole named proof: `proof SeqLim { ... }`
+// A parameter in a proof signature (initial scope: data or hypothesis):
+//   `a: (Nat) => Real`                               -> ProofParam("a", Function(Natural, Real))
+//   `ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]`  -> ProofParam("ha", Proposition, proposition = ...)
+data class ProofParam(
+    val name: String,
+    val typeInfo: TypeInfo = CanonicalTypes.Unknown,
+    val proposition: ExpressionNode? = null
+)
+
+// A whole named proof with typed initial scope (params) and initial goal:
+//   `proof OneOverNLimZero(a: (Nat) => Real, ha: Proof[...]): Proof[SeqLim(a, 0)] { ... }`
 data class ProofNode(
     val name: String,
+    val params: List<ProofParam> = emptyList(),
+    val goal: ExpressionNode? = null,
     val body: List<StatementNode>
 ) : StatementNode
 
@@ -178,6 +192,16 @@ data class SolveNode(
     val solver: String,
     val facts: List<String> = emptyList()
 ) : StatementNode
+
+// Quantified proposition expression:
+//   `forall n: Nat, a(n) == 1 / Real(n)`
+//   `exists N: Nat, ...`
+data class QuantifierNode(
+    val quantifier: String,
+    val variable: String,
+    val varType: TypeInfo = CanonicalTypes.Unknown,
+    val body: ExpressionNode
+) : ExpressionNode
 
 data class CallNode(
     val func: ExpressionNode,

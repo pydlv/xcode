@@ -42,6 +42,8 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                     node.body.forEach { collectFromNode(it) }
                 }
                 is ProofNode -> {
+                    node.params.forEach { param -> param.proposition?.let { collectFromNode(it) } }
+                    node.goal?.let { collectFromNode(it) }
                     node.body.forEach { collectFromNode(it) }
                 }
                 is IntroNode -> {
@@ -56,6 +58,9 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                 }
                 is GoalTransformNode -> {
                     node.args.forEach { collectFromNode(it) }
+                }
+                is QuantifierNode -> {
+                    collectFromNode(node.body)
                 }
                 is FunctionDefNode -> {
                     // Extract function metadata with native TypeInfo
@@ -232,6 +237,10 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
         return "// solve by ${node.solver}"
     }
 
+    open fun visitQuantifierNode(node: QuantifierNode): String {
+        return "${node.quantifier} ${node.variable}, ${generateExpression(node.body)}"
+    }
+
     // Dispatch for expression-level nodes
     open fun generateExpression(expression: ExpressionNode): String {
         return when (expression) {
@@ -241,6 +250,7 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is MemberExpressionNode -> visitMemberExpressionNode(expression)
             is BinaryOpNode -> visitBinaryOpNode(expression)
             is CompareNode -> visitCompareNode(expression)
+            is QuantifierNode -> visitQuantifierNode(expression)
             is ListNode -> visitListNode(expression)
             is TupleNode -> visitTupleNode(expression)
             is UnknownNode -> visitUnknownNode(expression)
@@ -332,7 +342,11 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
 
     protected fun generateAtomicOperand(expression: ExpressionNode): String {
         val rendered = generateExpression(expression)
-        return if (expression is BinaryOpNode || expression is CompareNode) "($rendered)" else rendered
+        return if (expression is BinaryOpNode || expression is CompareNode || expression is QuantifierNode) {
+            "($rendered)"
+        } else {
+            rendered
+        }
     }
 
     /**
@@ -345,6 +359,9 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
         enclosingOp: String,
         isRight: Boolean
     ): String {
+        if (expression is QuantifierNode) {
+            return "(${generateExpression(expression)})"
+        }
         val operandOp = when (expression) {
             is BinaryOpNode -> expression.op
             is CompareNode -> expression.op

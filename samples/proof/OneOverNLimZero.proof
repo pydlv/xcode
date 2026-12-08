@@ -1,8 +1,7 @@
-// Theorem OneOverNLimZero
-//   Objects:    a : Nat -> Real
-//   Assumption: ha : forall n : Nat, a n = 1 / Real(n)
-//   Goal:       SeqLim a 0
-proof OneOverNLimZero {
+proof OneOverNLimZero(
+    a: (Nat) => Real,
+    ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+): Proof[SeqLim(a, 0)] {
     goal.rewrite(SeqLim)
     take eps: Real
     take epsPos: Proof[eps > 0]

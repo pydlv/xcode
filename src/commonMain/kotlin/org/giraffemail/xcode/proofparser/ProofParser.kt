@@ -3,8 +3,11 @@ package org.giraffemail.xcode.proofparser
 import org.giraffemail.xcode.ast.*
 import org.giraffemail.xcode.generated.ProofLexer
 import org.giraffemail.xcode.generated.ProofParser as AntlrProofParser
+import org.antlr.v4.kotlinruntime.BaseErrorListener
 import org.antlr.v4.kotlinruntime.CharStream
 import org.antlr.v4.kotlinruntime.CommonTokenStream
+import org.antlr.v4.kotlinruntime.RecognitionException
+import org.antlr.v4.kotlinruntime.Recognizer
 import org.antlr.v4.kotlinruntime.tree.ParseTreeVisitor
 import org.giraffemail.xcode.generated.ProofBaseVisitor
 import org.giraffemail.xcode.parserbase.AbstractAntlrParser
@@ -24,7 +27,21 @@ object ProofParser : AbstractAntlrParser<ProofLexer, AntlrProofParser, AntlrProo
     }
 
     override fun createAntlrParser(tokens: CommonTokenStream): AntlrProofParser {
-        return AntlrProofParser(tokens)
+        return AntlrProofParser(tokens).apply {
+            removeErrorListeners()
+            addErrorListener(object : BaseErrorListener() {
+                override fun syntaxError(
+                    recognizer: Recognizer<*, *>,
+                    offendingSymbol: Any?,
+                    line: Int,
+                    charPositionInLine: Int,
+                    msg: String,
+                    e: RecognitionException?
+                ) {
+                    throw AstParseException("Proof syntax error at $line:$charPositionInLine: $msg", e)
+                }
+            })
+        }
     }
 
     override fun invokeEntryPoint(parser: AntlrProofParser): AntlrProofParser.ProgramContext {
@@ -50,8 +67,38 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     }
 
     override fun visitProofDef(ctx: AntlrProofParser.ProofDefContext): AstNode {
+        val params = ctx.proofParamList()?.proofParam()?.map { buildProofParam(it) } ?: emptyList()
+        val goal = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid goal in proof signature")
         val body = ctx.proofStatement().mapNotNull { visit(it) as? StatementNode }
-        return ProofNode(name = ctx.proofName()?.text ?: "UnknownProof", body = body)
+        return ProofNode(
+            name = ctx.proofName()?.text ?: "UnknownProof",
+            params = params,
+            goal = goal,
+            body = body
+        )
+    }
+
+    private fun buildProofParam(ctx: AntlrProofParser.ProofParamContext): ProofParam {
+        return when (ctx) {
+            is AntlrProofParser.ProofParamPropContext -> {
+                val proposition = visit(ctx.expression()) as? ExpressionNode
+                    ?: UnknownNode("Invalid proposition in proof parameter")
+                ProofParam(
+                    name = ctx.IDENTIFIER()?.text ?: "",
+                    typeInfo = CanonicalTypes.Proposition,
+                    proposition = proposition
+                )
+            }
+            is AntlrProofParser.ProofParamTypedContext -> {
+                ProofParam(
+                    name = ctx.IDENTIFIER()?.text ?: "",
+                    typeInfo = resolveTypeExpr(ctx.typeExpr()),
+                    proposition = null
+                )
+            }
+            else -> ProofParam(name = "", typeInfo = CanonicalTypes.Unknown, proposition = null)
+        }
     }
 
     override fun visitProofTakeIntro(ctx: AntlrProofParser.ProofTakeIntroContext): AstNode {
@@ -67,7 +114,7 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     override fun visitTypedTakeIntro(ctx: AntlrProofParser.TypedTakeIntroContext): AstNode {
         return IntroNode(
             name = ctx.IDENTIFIER()?.text ?: "",
-            typeInfo = resolveTypeName(ctx.typeName().text),
+            typeInfo = resolveTypeExpr(ctx.typeExpr()),
             proposition = null
         )
     }
@@ -103,7 +150,7 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
 
     override fun visitTypedLetAssign(ctx: AntlrProofParser.TypedLetAssignContext): AstNode {
         val name = ctx.IDENTIFIER()?.text ?: ""
-        val typeInfo = resolveTypeName(ctx.typeName().text)
+        val typeInfo = resolveTypeExpr(ctx.typeExpr())
         val value = visit(ctx.expression()) as? ExpressionNode
             ?: UnknownNode("Invalid expression in let statement")
         return AssignNode(
@@ -122,6 +169,22 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
             value = value,
             typeInfo = CanonicalTypes.Unknown
         )
+    }
+
+    private fun resolveTypeExpr(ctx: AntlrProofParser.TypeExprContext): TypeInfo {
+        return when (ctx) {
+            is AntlrProofParser.FunctionTypeContext -> {
+                val types = ctx.typeExpr().map { resolveTypeExpr(it) }
+                // Curried right-associative fold: (A, B) => C becomes Function(A, Function(B, C))
+                val returnType = types.last()
+                types.dropLast(1).foldRight(returnType) { param, acc ->
+                    TypeDefinition.Function(param, acc)
+                }
+            }
+            is AntlrProofParser.ParenTypeContext -> resolveTypeExpr(ctx.typeExpr())
+            is AntlrProofParser.NamedTypeContext -> resolveTypeName(ctx.IDENTIFIER().text)
+            else -> CanonicalTypes.Unknown
+        }
     }
 
     private fun resolveTypeName(typeText: String): TypeInfo {
@@ -150,8 +213,26 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
 
     // --- Expressions ---
 
+    override fun visitQuantifier(ctx: AntlrProofParser.QuantifierContext): AstNode {
+        val quantifier = ctx.getChild(0)?.text ?: "forall"
+        val variable = ctx.IDENTIFIER()?.text ?: ""
+        val varType = ctx.typeExpr()?.let { resolveTypeExpr(it) } ?: CanonicalTypes.Unknown
+        val body = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid body in quantifier")
+        return QuantifierNode(
+            quantifier = quantifier,
+            variable = variable,
+            varType = varType,
+            body = body
+        )
+    }
+
+    override fun visitInfixExpression(ctx: AntlrProofParser.InfixExpressionContext): AstNode {
+        return visit(ctx.infixExpr())
+    }
+
     override fun visitMemberAccess(ctx: AntlrProofParser.MemberAccessContext): AstNode {
-        val obj = visit(ctx.expression()) as? ExpressionNode
+        val obj = visit(ctx.infixExpr()) as? ExpressionNode
             ?: UnknownNode("Invalid object in member access")
         return MemberExpressionNode(
             obj = obj,
@@ -160,7 +241,7 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     }
 
     override fun visitFunctionCall(ctx: AntlrProofParser.FunctionCallContext): AstNode {
-        val func = visit(ctx.expression()) as? ExpressionNode
+        val func = visit(ctx.infixExpr()) as? ExpressionNode
             ?: UnknownNode("Invalid function in call")
         val args = ctx.arguments()?.expression()?.mapNotNull { visit(it) as? ExpressionNode }
             ?: emptyList()
@@ -168,15 +249,15 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     }
 
     override fun visitMulDiv(ctx: AntlrProofParser.MulDivContext): AstNode {
-        return binaryOp(ctx.expression(), ctx.getChild(1)?.text ?: "?")
+        return binaryOp(ctx.infixExpr(), ctx.getChild(1)?.text ?: "?")
     }
 
     override fun visitAddSub(ctx: AntlrProofParser.AddSubContext): AstNode {
-        return binaryOp(ctx.expression(), ctx.getChild(1)?.text ?: "?")
+        return binaryOp(ctx.infixExpr(), ctx.getChild(1)?.text ?: "?")
     }
 
     override fun visitComparison(ctx: AntlrProofParser.ComparisonContext): AstNode {
-        val expressions = ctx.expression()
+        val expressions = ctx.infixExpr()
         val left = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid left expression in comparison")
         val right = expressions.getOrNull(1)?.let { visit(it) as? ExpressionNode }
@@ -204,7 +285,7 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     }
 
     private fun binaryOp(
-        expressions: List<AntlrProofParser.ExpressionContext>,
+        expressions: List<AntlrProofParser.InfixExprContext>,
         op: String
     ): AstNode {
         val left = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }

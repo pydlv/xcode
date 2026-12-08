@@ -128,6 +128,10 @@ object ParserUtils {
                     assignments.addAll(collectAssignmentNodes(node.call))
                 }
                 is ProofNode -> {
+                    node.params.forEach { param ->
+                        param.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    }
+                    node.goal?.let { assignments.addAll(collectAssignmentNodes(it)) }
                     node.body.forEach { assignments.addAll(collectAssignmentNodes(it)) }
                 }
                 is IntroNode -> {
@@ -145,6 +149,9 @@ object ParserUtils {
                 }
                 is SolveNode -> {
                     // No expressions to collect from a solver invocation.
+                }
+                is QuantifierNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.body))
                 }
                 is BinaryOpNode -> {
                     assignments.addAll(collectAssignmentNodes(node.left))
@@ -403,7 +410,13 @@ object ParserUtils {
                     )
                 }
                 is ProofNode -> {
-                    node.copy(body = node.body.map { stmt -> injectIntoNode(stmt) as StatementNode })
+                    node.copy(
+                        params = node.params.map { param ->
+                            param.copy(proposition = param.proposition?.let { injectIntoNode(it) as ExpressionNode })
+                        },
+                        goal = node.goal?.let { injectIntoNode(it) as ExpressionNode },
+                        body = node.body.map { stmt -> injectIntoNode(stmt) as StatementNode }
+                    )
                 }
                 is IntroNode -> {
                     node.copy(proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode })
@@ -421,6 +434,9 @@ object ParserUtils {
                     node.copy(args = node.args.map { arg -> injectIntoNode(arg) as ExpressionNode })
                 }
                 is SolveNode -> node
+                is QuantifierNode -> {
+                    node.copy(body = injectIntoNode(node.body) as ExpressionNode)
+                }
                 else -> node
             }
         }

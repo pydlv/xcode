@@ -16,9 +16,23 @@ import CommonLexerRules; // Import common lexer rules
 
 program: proofDef EOF;
 
-proofDef: 'proof' proofName '{' proofStatement* '}';
+// Every proof declares its initial scope (parameters) and starting goal:
+//   proof OneOverNLimZero(
+//       a: (Nat) => Real,
+//       ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+//   ): Proof[SeqLim(a, 0)] { ... }
+proofDef
+    : 'proof' proofName '(' proofParamList? ')' ':' 'Proof' '[' expression ']' '{' proofStatement* '}'
+    ;
 
 proofName: IDENTIFIER | 'Proof';
+
+proofParamList: proofParam (',' proofParam)* ','?;
+
+proofParam
+    : IDENTIFIER ':' 'Proof' '[' expression ']' # ProofParamProp
+    | IDENTIFIER ':' typeExpr                   # ProofParamTyped
+    ;
 
 proofStatement
     : takeStatement
@@ -35,7 +49,7 @@ proofStatement
 //   take _ = ceil(1 / eps) + 1      (anonymous form recovered from bare Lean `use ...`)
 takeStatement
     : 'take' IDENTIFIER ':' 'Proof' '[' expression ']' ';'? # ProofTakeIntro
-    | 'take' IDENTIFIER ':' typeName ';'?                   # TypedTakeIntro
+    | 'take' IDENTIFIER ':' typeExpr ';'?                   # TypedTakeIntro
     | 'take' IDENTIFIER '=' expression ';'?                 # TakeWitness
     | 'take' IDENTIFIER ';'?                                # PlainTakeIntro
     ;
@@ -49,7 +63,7 @@ takeStatement
 //   let bound = ceilBound(1 / eps)                            (Lean: let bound := le_ceil(1 / eps))
 letStatement
     : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'? # ProofLetAssert
-    | 'let' IDENTIFIER ':' typeName '=' expression ';'?                               # TypedLetAssign
+    | 'let' IDENTIFIER ':' typeExpr '=' expression ';'?                               # TypedLetAssign
     | 'let' IDENTIFIER '=' 'sorry' ';'?                                               # SorryLetAssert
     | 'let' IDENTIFIER '=' expression ';'?                                            # InferredLetAssign
     ;
@@ -60,21 +74,30 @@ goalStatement: 'goal' '.' IDENTIFIER '(' arguments? ')' ';'? ;
 // solve by arithmetic [scaled, bound]
 solveStatement: 'solve' 'by' IDENTIFIER ('[' identifierList ']')? ';'? ;
 
-typeName: IDENTIFIER;
+typeExpr
+    : '(' typeExpr (',' typeExpr)* ')' '=>' typeExpr # FunctionType
+    | '(' typeExpr ')'                               # ParenType
+    | IDENTIFIER                                     # NamedType
+    ;
 
 identifierList: IDENTIFIER (',' IDENTIFIER)*;
 
 arguments: expression (',' expression)*;
 
 expression
-    : expression '.' IDENTIFIER                                # MemberAccess
-    | expression '(' arguments? ')'                            # FunctionCall
-    | expression ('*' | '/') expression                        # MulDiv
-    | expression ('+' | '-') expression                        # AddSub
-    | expression ('>=' | '<=' | '>' | '<' | '==' | '!=') expression # Comparison
-    | '(' expression ')'                                       # Paren
-    | NUMBER                                                   # NumberLiteral
-    | IDENTIFIER                                               # Identifier
+    : ('forall' | 'exists') IDENTIFIER (':' typeExpr)? ',' expression # Quantifier
+    | infixExpr                                                       # InfixExpression
+    ;
+
+infixExpr
+    : infixExpr '.' IDENTIFIER                                      # MemberAccess
+    | infixExpr '(' arguments? ')'                                  # FunctionCall
+    | infixExpr ('*' | '/') infixExpr                               # MulDiv
+    | infixExpr ('+' | '-') infixExpr                               # AddSub
+    | infixExpr ('>=' | '<=' | '>' | '<' | '==' | '!=') infixExpr   # Comparison
+    | '(' expression ')'                                            # Paren
+    | NUMBER                                                        # NumberLiteral
+    | IDENTIFIER                                                    # Identifier
     ;
 
 // Lexer rules (IDENTIFIER, NUMBER, STRING_LITERAL, whitespace and comments)

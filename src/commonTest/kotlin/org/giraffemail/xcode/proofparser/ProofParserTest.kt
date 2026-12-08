@@ -3,6 +3,7 @@ package org.giraffemail.xcode.proofparser
 import org.giraffemail.xcode.ast.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -10,7 +11,10 @@ class ProofParserTest {
 
     companion object {
         val SAMPLE = """
-            proof OneOverNLimZero {
+            proof OneOverNLimZero(
+                a: (Nat) => Real,
+                ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+            ): Proof[SeqLim(a, 0)] {
                 goal.rewrite(SeqLim)
                 take eps: Real;
                 take epsPos: Proof[eps > 0];
@@ -33,9 +37,28 @@ class ProofParserTest {
     }
 
     @Test
-    fun `test parsing proof name and statement kinds`() {
+    fun `test parsing proof signature name params goal and statement kinds`() {
         val proof = parseProof(SAMPLE)
         assertEquals("OneOverNLimZero", proof.name)
+        assertEquals(2, proof.params.size)
+        val aParam = proof.params[0]
+        assertEquals("a", aParam.name)
+        assertEquals(TypeDefinition.Function(CanonicalTypes.Natural, CanonicalTypes.Real), aParam.typeInfo)
+        assertEquals(null, aParam.proposition)
+
+        val haParam = proof.params[1]
+        assertEquals("ha", haParam.name)
+        assertEquals(CanonicalTypes.Proposition, haParam.typeInfo)
+        val haQuant = assertIs<QuantifierNode>(haParam.proposition)
+        assertEquals("forall", haQuant.quantifier)
+        assertEquals("n", haQuant.variable)
+        assertEquals(CanonicalTypes.Natural, haQuant.varType)
+        assertIs<CompareNode>(haQuant.body)
+
+        val goalCall = assertIs<CallNode>(proof.goal)
+        assertEquals("SeqLim", assertIs<NameNode>(goalCall.func).id)
+        assertEquals(2, goalCall.args.size)
+
         assertEquals(11, proof.body.size)
         assertIs<GoalTransformNode>(proof.body[0])
         assertIs<IntroNode>(proof.body[1])
@@ -83,10 +106,12 @@ class ProofParserTest {
         assertEquals("+", sum.op)
         assertIs<CallNode>(sum.left)
 
-        val anonProof = parseProof("proof Anon { take _ = ceil(1 / eps) + 1 }")
+        val anonProof = parseProof("proof Anon(): Proof[exists N: Nat, N > 0] { take _ = ceil(1 / eps) + 1 }")
         val anonWitness = assertIs<WitnessNode>(anonProof.body.single())
         assertEquals("", anonWitness.name)
         assertIs<BinaryOpNode>(anonWitness.value)
+        val goalQuant = assertIs<QuantifierNode>(anonProof.goal)
+        assertEquals("exists", goalQuant.quantifier)
     }
 
     @Test
@@ -106,7 +131,7 @@ class ProofParserTest {
 
     @Test
     fun `test let proof with sorry parses as assert without proof`() {
-        val proof = parseProof("proof Proof { let fact: Proof[x > 0] = sorry; }")
+        val proof = parseProof("proof Proof(x: Real): Proof[x > 0] { let fact: Proof[x > 0] = sorry; }")
         assertEquals("Proof", proof.name)
         val assert = assertIs<AssertNode>(proof.body.single())
         assertEquals("fact", assert.name)
@@ -118,7 +143,7 @@ class ProofParserTest {
     fun `test local let value and shorthand bindings parse cleanly`() {
         val proof = parseProof(
             """
-            proof LocalLets {
+            proof LocalLets(eps: Real): Proof[eps > 0] {
                 let invEps: Real = 1 / eps;
                 let bound = ceilBound(1 / eps);
                 let fact = sorry;
@@ -164,5 +189,12 @@ class ProofParserTest {
         val fieldSimplify = assertIs<GoalTransformNode>(proof.body[7])
         assertEquals("fieldSimplify", fieldSimplify.transform)
         assertTrue(fieldSimplify.args.isEmpty())
+    }
+
+    @Test
+    fun `test proof without typed signature fails to parse`() {
+        assertFailsWith<AstParseException> {
+            parseProof("proof MissingHeader { take eps: Real }")
+        }
     }
 }

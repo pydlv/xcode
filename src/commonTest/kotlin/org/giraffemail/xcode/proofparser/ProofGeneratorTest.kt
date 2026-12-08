@@ -8,7 +8,10 @@ class ProofGeneratorTest {
     @Test
     fun `test SeqLim proof round-trips through the AST`() {
         val source = """
-            proof OneOverNLimZero {
+            proof OneOverNLimZero(
+                a: (Nat) => Real,
+                ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+            ): Proof[SeqLim(a, 0)] {
                 goal.rewrite(SeqLim)
                 take eps: Real
                 take epsPos: Proof[eps > 0]
@@ -31,7 +34,9 @@ class ProofGeneratorTest {
     @Test
     fun `test operator precedence and surface forms round-trip through ProofGenerator`() {
         val source = """
-            proof EdgeCases {
+            proof EdgeCases(
+                f: ((Nat) => Real) => Real
+            ): Proof[exists N: Nat, N >= 0] {
                 take x
                 take z: Int
                 take g: Group
@@ -51,7 +56,7 @@ class ProofGeneratorTest {
 
     @Test
     fun `test empty proof round-trips`() {
-        val source = "proof Empty {}"
+        val source = "proof Empty(): Proof[True] {}"
         val ast = ProofParser.parseWithNativeMetadata(source, emptyList())
         assertEquals(source, ProofGenerator().generateWithNativeMetadata(ast).code)
     }

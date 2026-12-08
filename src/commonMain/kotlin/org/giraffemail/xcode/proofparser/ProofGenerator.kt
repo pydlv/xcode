@@ -21,11 +21,26 @@ class ProofGenerator : AbstractAstGenerator() {
     override fun formatFunctionName(name: String): String = name
 
     override fun visitProofNode(node: ProofNode): String {
+        val goalStr = node.goal?.let { generateExpression(it) } ?: "_"
+        val header = if (node.params.isEmpty()) {
+            "proof ${node.name}(): Proof[$goalStr]"
+        } else {
+            val formattedParams = node.params.joinToString(",\n") { "    ${formatParam(it)}" }
+            "proof ${node.name}(\n$formattedParams\n): Proof[$goalStr]"
+        }
         if (node.body.isEmpty()) {
-            return "proof ${node.name} {}"
+            return "$header {}"
         }
         val body = node.body.joinToString("\n") { "    " + generateStatement(it) }
-        return "proof ${node.name} {\n$body\n}"
+        return "$header {\n$body\n}"
+    }
+
+    private fun formatParam(param: ProofParam): String {
+        return if (param.proposition != null) {
+            "${param.name}: Proof[${generateExpression(param.proposition)}]"
+        } else {
+            "${param.name}: ${formatType(param.typeInfo)}"
+        }
     }
 
     override fun visitIntroNode(node: IntroNode): String {
@@ -64,6 +79,11 @@ class ProofGenerator : AbstractAstGenerator() {
         }
     }
 
+    override fun visitQuantifierNode(node: QuantifierNode): String {
+        val typePart = if (node.varType != CanonicalTypes.Unknown) ": ${formatType(node.varType)}" else ""
+        return "${node.quantifier} ${node.variable}$typePart, ${generateExpression(node.body)}"
+    }
+
     private fun formatType(typeInfo: TypeInfo): String {
         return when (typeInfo) {
             CanonicalTypes.Natural -> "Nat"
@@ -72,6 +92,7 @@ class ProofGenerator : AbstractAstGenerator() {
             CanonicalTypes.String -> "String"
             CanonicalTypes.Boolean -> "Boolean"
             CanonicalTypes.Proposition -> "Prop"
+            is TypeDefinition.Function -> "(${formatType(typeInfo.paramType)}) => ${formatType(typeInfo.returnType)}"
             is TypeDefinition.Custom -> typeInfo.typeName
             else -> "Unknown"
         }
