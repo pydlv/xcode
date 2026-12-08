@@ -402,6 +402,25 @@ object ParserUtils {
                         property = injectIntoNode(node.property) as ExpressionNode
                     )
                 }
+                is ProofNode -> {
+                    node.copy(body = node.body.map { stmt -> injectIntoNode(stmt) as StatementNode })
+                }
+                is IntroNode -> {
+                    node.copy(hypothesis = node.hypothesis?.let { injectIntoNode(it) as ExpressionNode })
+                }
+                is WitnessNode -> {
+                    node.copy(value = injectIntoNode(node.value) as ExpressionNode)
+                }
+                is AssertNode -> {
+                    node.copy(
+                        proposition = injectIntoNode(node.proposition) as ExpressionNode,
+                        proof = node.proof?.let { injectIntoNode(it) as ExpressionNode }
+                    )
+                }
+                is GoalTransformNode -> {
+                    node.copy(args = node.args.map { arg -> injectIntoNode(arg) as ExpressionNode })
+                }
+                is SolveNode -> node
                 else -> node
             }
         }

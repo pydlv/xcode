@@ -129,7 +129,7 @@ One of the key features of this transpiler is its sophisticated **metadata prese
 
 The transpiler includes a sophisticated type system:
 
-- **CanonicalTypes**: Unified enum for basic types (String, Number, Boolean, Void, Any, Unknown)
+- **CanonicalTypes**: Unified enum for basic types (`String`, `Number`, `Boolean`, `Void`, `Any`, `Natural`, `Real`, `Proposition`, `Unknown`)
 - **TypeDefinition**: Enhanced support for complex types including arrays, tuples, and custom types
 - **Native Metadata Objects**: Direct object storage without comment-based or string serialization
 
@@ -166,8 +166,10 @@ This enables seamless transpilation chains like TypeScript → JavaScript → Py
     *   JavaScript: Utilizes `JavaScript.g4` ANTLR grammar.
     *   Python: Utilizes `Python.g4` ANTLR grammar, including indentation handling and function definitions with return statements.
     *   TypeScript: Utilizes `TypeScript.g4` ANTLR grammar with type annotation support.
+    *   Proof: Utilizes `Proof.g4` ANTLR grammar for tactic-style proofs.
+    *   Lean: Utilizes `Lean.g4` ANTLR grammar for the emitted Lean 4 tactic block subset.
 *   **Code Generation:** The project includes components for generating code in all supported languages.
-*   **Transpilation:** Full transpilation support between all language pairs with metadata preservation.
+*   **Transpilation:** Full transpilation support between all language pairs with metadata preservation, plus bidirectional `proof` ↔ `lean` transpilation.
 *   **Native CLI:** Command-line interface with cross-platform file I/O operations.
 *   **Native Compilation:** Builds native executables for:
     *   Linux (x64)
@@ -182,11 +184,11 @@ This enables seamless transpilation chains like TypeScript → JavaScript → Py
     *   Platform-specific entry points (`Main.kt`) are in `src/nativeLinuxMain/`, `src/nativeMacosMain/`, and `src/nativeWindowsMain/`.
     *   Cross-platform CLI implementation with expect/actual pattern for file I/O operations.
 *   **ANTLR for Parsing:**
-    *   Grammar files (`.g4`) for Java, JavaScript, Python, and TypeScript are located in `src/commonMain/antlr/`.
+    *   Grammar files (`.g4`) for Java, JavaScript, Python, TypeScript, Proof, and Lean are located in `src/commonMain/antlr/`.
     *   The `com.strumenta.antlr-kotlin` Gradle plugin is used to generate Kotlin-based parsers from these grammars. Generated sources are placed into `build/generatedAntlr/`.
 *   **Gradle Build System:** The project uses Gradle with Kotlin DSL (`build.gradle.kts`) for managing dependencies, build configurations, and ANTLR code generation tasks.
 *   **Modular Design:** The codebase is organized by functionality:
-    *   Language parsers and generators: `javaparser`, `javascriptparser`, `pythonparser`, `typescriptparser`
+    *   Language parsers and generators: `javaparser`, `javascriptparser`, `pythonparser`, `typescriptparser`, `proofparser`, `leanparser`
     *   AST definitions: `ast` package with node types and metadata support
     *   CLI interface: `cli` package with argument parsing and file operations
     *   Transpilation logic: `transpiler` tests demonstrating cross-language compilation
@@ -255,6 +257,7 @@ For detailed language feature roadmaps and implementation status:
 - [JavaScript Language Features](docs/javascript-features.md)  
 - [Python Language Features](docs/python-features.md)
 - [TypeScript Language Features](docs/typescript-features.md)
+- [Proof Language and Lean Features](docs/proof-features.md)
 - [Transpilation Features](docs/transpilation-features.md)
 
 Each feature roadmap includes links to test files demonstrating functionality.

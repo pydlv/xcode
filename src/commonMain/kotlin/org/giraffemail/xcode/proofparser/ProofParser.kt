@@ -61,9 +61,15 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
             // Typed form: `intro eps: Real where epsPos: eps > 0`
             val hypName = if (ctx.IDENTIFIER().size > 1) ctx.IDENTIFIER(1)?.text else null
             val hypothesis = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            val canonical = CanonicalTypes.fromString(typeName.text)
+            val resolvedType: TypeInfo = if (canonical != CanonicalTypes.Unknown || typeName.text.equals("unknown", ignoreCase = true)) {
+                canonical
+            } else {
+                TypeDefinition.Custom(typeName.text)
+            }
             IntroNode(
                 name = name,
-                typeInfo = CanonicalTypes.fromString(typeName.text),
+                typeInfo = resolvedType,
                 hypothesisName = hypName,
                 hypothesis = hypothesis
             )
@@ -125,20 +131,18 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     }
 
     override fun visitMulDiv(ctx: AntlrProofParser.MulDivContext): AstNode {
-        val expressions = ctx.expression()
-        return binaryOp(expressions[0], ctx.getChild(1)?.text ?: "?", expressions[1])
+        return binaryOp(ctx.expression(), ctx.getChild(1)?.text ?: "?")
     }
 
     override fun visitAddSub(ctx: AntlrProofParser.AddSubContext): AstNode {
-        val expressions = ctx.expression()
-        return binaryOp(expressions[0], ctx.getChild(1)?.text ?: "?", expressions[1])
+        return binaryOp(ctx.expression(), ctx.getChild(1)?.text ?: "?")
     }
 
     override fun visitComparison(ctx: AntlrProofParser.ComparisonContext): AstNode {
         val expressions = ctx.expression()
-        val left = visit(expressions[0]) as? ExpressionNode
+        val left = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid left expression in comparison")
-        val right = visit(expressions[1]) as? ExpressionNode
+        val right = expressions.getOrNull(1)?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid right expression in comparison")
         return ParserUtils.createComparisonNode(left, ctx.getChild(1)?.text ?: "==", right)
     }
@@ -163,13 +167,12 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     }
 
     private fun binaryOp(
-        leftCtx: AntlrProofParser.ExpressionContext,
-        op: String,
-        rightCtx: AntlrProofParser.ExpressionContext
+        expressions: List<AntlrProofParser.ExpressionContext>,
+        op: String
     ): AstNode {
-        val left = visit(leftCtx) as? ExpressionNode
+        val left = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid left expression in binary operation")
-        val right = visit(rightCtx) as? ExpressionNode
+        val right = expressions.getOrNull(1)?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid right expression in binary operation")
         return BinaryOpNode(left, op, right)
     }

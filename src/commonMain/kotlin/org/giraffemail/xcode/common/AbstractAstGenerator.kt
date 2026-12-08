@@ -44,6 +44,9 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                 is ProofNode -> {
                     node.body.forEach { collectFromNode(it) }
                 }
+                is IntroNode -> {
+                    node.hypothesis?.let { collectFromNode(it) }
+                }
                 is AssertNode -> {
                     collectFromNode(node.proposition)
                     node.proof?.let { collectFromNode(it) }
@@ -324,6 +327,44 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
         val leftStr = generateExpression(left)
         val rightStr = generateExpression(right)
         return "$leftStr $operator $rightStr"
+    }
+
+    protected fun generateAtomicOperand(expression: ExpressionNode): String {
+        val rendered = generateExpression(expression)
+        return if (expression is BinaryOpNode || expression is CompareNode) "($rendered)" else rendered
+    }
+
+    /**
+     * Parenthesise a nested binary/compare operand only when standard
+     * operator precedence (`*`/`/` > `+`/`-` > comparisons) would otherwise
+     * regroup it.
+     */
+    protected fun generatePrecedenceOperand(
+        expression: ExpressionNode,
+        enclosingOp: String,
+        isRight: Boolean
+    ): String {
+        val operandOp = when (expression) {
+            is BinaryOpNode -> expression.op
+            is CompareNode -> expression.op
+            else -> null
+        } ?: return generateExpression(expression)
+
+        val operandPrec = binaryOperatorPrecedence(operandOp)
+        val enclosingPrec = binaryOperatorPrecedence(enclosingOp)
+        val needsParens = operandPrec < enclosingPrec ||
+            (operandPrec == 0 && enclosingPrec == 0) ||
+            (isRight && operandPrec == enclosingPrec &&
+                (enclosingOp in setOf("-", "/") || operandOp in setOf("-", "/")))
+        return if (needsParens) "(${generateExpression(expression)})" else generateExpression(expression)
+    }
+
+    private fun binaryOperatorPrecedence(op: String): Int {
+        return when (op) {
+            "*", "/" -> 2
+            "+", "-" -> 1
+            else -> 0 // comparisons bind least tightly
+        }
     }
     
     // Default implementations for ListNode and TupleNode

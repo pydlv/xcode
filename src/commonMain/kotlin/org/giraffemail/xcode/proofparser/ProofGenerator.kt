@@ -21,6 +21,9 @@ class ProofGenerator : AbstractAstGenerator() {
     override fun formatFunctionName(name: String): String = name
 
     override fun visitProofNode(node: ProofNode): String {
+        if (node.body.isEmpty()) {
+            return "proof ${node.name} {}"
+        }
         val body = node.body.joinToString("\n") { "    " + generateStatement(it) }
         return "proof ${node.name} {\n$body\n}"
     }
@@ -29,7 +32,7 @@ class ProofGenerator : AbstractAstGenerator() {
         // Plain form for intros without type information (e.g. recovered
         // from Lean, whose intro tactic erases types and propositions).
         if (node.typeInfo == CanonicalTypes.Unknown) {
-            return if (node.hypothesisName != null && node.hypothesis == null) {
+            return if (node.hypothesisName != null) {
                 "intro ${node.name} ${node.hypothesisName}"
             } else {
                 "intro ${node.name}"
@@ -82,6 +85,7 @@ class ProofGenerator : AbstractAstGenerator() {
             CanonicalTypes.String -> "String"
             CanonicalTypes.Boolean -> "Boolean"
             CanonicalTypes.Proposition -> "Prop"
+            is TypeDefinition.Custom -> typeInfo.typeName
             else -> "Unknown"
         }
     }
@@ -114,13 +118,25 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitCallNode(node: CallNode): String {
-        val funcString = generateExpression(node.func)
+        val funcString = generateAtomicOperand(node.func)
         return "$funcString(${generateArgumentList(node.args)})"
     }
 
     override fun visitMemberExpressionNode(node: MemberExpressionNode): String {
-        val objStr = generateExpression(node.obj)
+        val objStr = generateAtomicOperand(node.obj)
         val propStr = if (node.property is NameNode) node.property.id else generateExpression(node.property)
         return "$objStr.$propStr"
+    }
+
+    override fun visitBinaryOpNode(node: BinaryOpNode): String {
+        val left = generatePrecedenceOperand(node.left, node.op, isRight = false)
+        val right = generatePrecedenceOperand(node.right, node.op, isRight = true)
+        return "$left ${node.op} $right"
+    }
+
+    override fun visitCompareNode(node: CompareNode): String {
+        val left = generatePrecedenceOperand(node.left, node.op, isRight = false)
+        val right = generatePrecedenceOperand(node.right, node.op, isRight = true)
+        return "$left ${node.op} $right"
     }
 }

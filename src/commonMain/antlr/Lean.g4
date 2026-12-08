@@ -28,7 +28,7 @@ tactic
     ;
 
 // intro eps epsPos
-introStatement: 'intro' IDENTIFIER+ ;
+introStatement: 'intro' IDENTIFIER IDENTIFIER? ;
 
 // use ⌈1 / eps⌉₊ + 1
 useStatement: 'use' expression ;

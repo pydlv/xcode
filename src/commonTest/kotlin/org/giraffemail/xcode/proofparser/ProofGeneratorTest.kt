@@ -25,4 +25,29 @@ class ProofGeneratorTest {
         val regenerated = ProofGenerator().generateWithNativeMetadata(ast).code
         assertEquals(source, regenerated)
     }
+
+    @Test
+    fun `test operator precedence and surface forms round-trip through ProofGenerator`() {
+        val source = """
+            proof EdgeCases {
+                intro x
+                intro y hy
+                intro g: Group
+                witness = (a + b) * (c - (d - e))
+                assert h1: 1 / (eps * n) <= a * (b / c)
+                solve by arithmetic
+            }
+        """.trimIndent()
+
+        val ast = ProofParser.parseWithNativeMetadata(source, emptyList())
+        val regenerated = ProofGenerator().generateWithNativeMetadata(ast).code
+        assertEquals(source, regenerated)
+    }
+
+    @Test
+    fun `test empty proof round-trips`() {
+        val source = "proof Empty {}"
+        val ast = ProofParser.parseWithNativeMetadata(source, emptyList())
+        assertEquals(source, ProofGenerator().generateWithNativeMetadata(ast).code)
+    }
 }

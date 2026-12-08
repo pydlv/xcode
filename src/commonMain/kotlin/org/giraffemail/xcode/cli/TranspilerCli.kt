@@ -143,11 +143,7 @@ class TranspilerCli {
         // Parse source code to AST with empty metadata
         val ast = sourceConfig.parseWithNativeMetadataFn(sourceCode, emptyList())
         
-        // Generate target code from AST and extract the code part.
-        // NOTE: this must be the TARGET language's generator. (It previously
-        // used the source language's generator, which silently regenerated
-        // the source language; no existing test exercised a full CLI
-        // transpilation, so it went unnoticed.)
+        // Generate target code from AST using the target language's generator
         val targetCodeWithMetadata = targetConfig.generateWithNativeMetadataFn(ast)
         val targetCode = targetCodeWithMetadata.code
         
@@ -188,9 +184,10 @@ class TranspilerCli {
             |Supported languages: ${supportedLanguages.keys.joinToString(", ")}
             |
             |Examples:
-            |  xcode -t javascript example.py           # Python to JavaScript
-            |  xcode -s java -t python -o out.py MyClass.java  # Java to Python
-            |  xcode --target typescript script.js     # JavaScript to TypeScript
+            |  xcode -t javascript example.py                 # Python to JavaScript
+            |  xcode -s java -t python -o out.py MyClass.java # Java to Python
+            |  xcode --target typescript script.js            # JavaScript to TypeScript
+            |  xcode -t lean proof.proof                      # Proof to Lean
             """.trimMargin())
     }
     
