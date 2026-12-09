@@ -53,7 +53,7 @@ class ProofSettingsConfigurable : Configurable {
         pathField.emptyText.text = "Auto-detect (lake serve / xcode.lean.path / ~/.gradle/xcode-lean / ~/.elan/bin / PATH)"
         val workspaceField = JBTextField()
         workspaceField.emptyText.text = "Optional: folder with lakefile.toml / lakefile.lean (for import Mathlib)"
-        val preambleBox = JBCheckBox("Prepend core Lean 4 compatibility preamble (ℕ/ℤ aliases) outside Lake projects")
+        val preambleBox = JBCheckBox("Prepend core Lean 4 compatibility preamble (ℕ/ℤ aliases) for files without imports")
         val annotationsBox = JBCheckBox("Show end-of-line goal state annotations")
         val detected = JBLabel()
 

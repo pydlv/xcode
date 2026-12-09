@@ -35,15 +35,26 @@ class ProofSyntaxException(
 ) : Exception("Proof syntax error at ${line + 1}:$column: $reason", cause)
 
 /**
+ * 0-indexed `(line, character)` coordinate inside a generated Lean 4 document.
+ */
+data class LeanPosition(
+    val line: Int,
+    val character: Int
+)
+
+/**
  * Result of transpiling a `.proof` file into Lean 4 along with line mappings
- * for LSP goal queries (`$/lean/plainGoal`) and diagnostic reverse-mapping.
+ * for LSP goal queries (`$/lean/plainGoal`), hover queries (`textDocument/hover`),
+ * and diagnostic reverse-mapping.
  */
 data class MappedLeanResult(
     val leanCode: String,
     val lineMappings: List<ProofLineMapping>,
     val headerProofLine: Int,
     val preambleLineCount: Int,
-    val extraDiagnosticMappings: List<Pair<IntRange, Int>> = emptyList()
+    val extraDiagnosticMappings: List<Pair<IntRange, Int>> = emptyList(),
+    val headerStartProofLine: Int = headerProofLine,
+    val extraProofRanges: List<Pair<IntRange, IntRange>> = emptyList()
 ) {
     /**
      * Maps a 0-indexed line in the generated Lean document back to the closest
@@ -56,6 +67,84 @@ data class MappedLeanResult(
         if (extra != null) return extra.second
         return headerProofLine
     }
+
+    /**
+     * Maps a 0-indexed `.proof` line and identifier name to candidate 0-indexed
+     * `(line, character)` positions in [leanCode] for LSP `textDocument/hover`,
+     * ordered with the [occurrenceIndex]-th match first followed by fallbacks
+     * within the same statement's generated Lean lines.
+     */
+    fun proofIdentifierToLeanPositions(
+        proofLine: Int,
+        identifier: String,
+        occurrenceIndex: Int = 0
+    ): List<LeanPosition> {
+        if (identifier.isEmpty()) return emptyList()
+        val leanRange = proofLineToLeanRange(proofLine) ?: return emptyList()
+        val lines = leanCode.lines()
+        val startLine = leanRange.first.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+        val endLine = leanRange.last.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+        if (lines.isEmpty() || startLine > endLine) return emptyList()
+
+        val searchTokens = buildList {
+            org.giraffemail.xcode.leanparser.LeanSyntax.castTargets[identifier]?.let { add(it) }
+            org.giraffemail.xcode.leanparser.LeanSyntax.functionAliases[identifier]?.let { add(it) }
+            org.giraffemail.xcode.leanparser.LeanSyntax.goalTransformAliases[identifier]?.let { add(it) }
+            org.giraffemail.xcode.leanparser.LeanSyntax.solverAliases[identifier]?.let { add(it) }
+            add(identifier)
+        }.distinct()
+
+        for (token in searchTokens) {
+            val matches = findTokenPositions(lines, startLine..endLine, token)
+            if (matches.isNotEmpty()) {
+                val primaryIdx = occurrenceIndex.coerceIn(0, matches.size - 1)
+                val ordered = mutableListOf(matches[primaryIdx])
+                matches.forEachIndexed { idx, pos ->
+                    if (idx != primaryIdx) ordered.add(pos)
+                }
+                return ordered
+            }
+        }
+        return emptyList()
+    }
+
+    private fun proofLineToLeanRange(proofLine: Int): IntRange? {
+        val stmt = lineMappings.firstOrNull { !it.isHeader && it.proofLine == proofLine }
+        if (stmt != null) return stmt.leanStartLine..stmt.leanEndLine
+
+        if (proofLine in headerStartProofLine..headerProofLine) {
+            val header = lineMappings.firstOrNull { it.isHeader }
+            if (header != null) return header.leanStartLine..header.leanEndLine
+        }
+
+        val extra = extraProofRanges.firstOrNull { proofLine in it.first }
+        if (extra != null) return extra.second
+
+        return null
+    }
+
+    private fun findTokenPositions(lines: List<String>, lineRange: IntRange, token: String): List<LeanPosition> {
+        val isWordToken = token.all { it.isLetterOrDigit() || it == '_' || it == '.' }
+        val results = mutableListOf<LeanPosition>()
+        for (lineIdx in lineRange) {
+            val text = lines[lineIdx]
+            var searchFrom = 0
+            while (searchFrom <= text.length - token.length) {
+                val found = text.indexOf(token, searchFrom)
+                if (found < 0) break
+                val beforeOk = !isWordToken || found == 0 || !isIdentChar(text[found - 1])
+                val afterIdx = found + token.length
+                val afterOk = !isWordToken || afterIdx >= text.length || !isIdentChar(text[afterIdx])
+                if (beforeOk && afterOk) {
+                    results.add(LeanPosition(lineIdx, found))
+                }
+                searchFrom = found + 1
+            }
+        }
+        return results
+    }
+
+    private fun isIdentChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_' || c == '\''
 }
 
 /**
@@ -118,26 +207,30 @@ object ProofToLeanBridge {
         val importDecls = programCtx.importDecl().mapNotNull { impCtx ->
             val node = astBuilder.visitImportDecl(impCtx) as? org.giraffemail.xcode.ast.ImportNode
                 ?: return@mapNotNull null
-            val proofLine = (impCtx.start?.line?.minus(1) ?: 0).coerceAtLeast(0)
-            node to proofLine
+            val startLine = (impCtx.start?.line?.minus(1) ?: 0).coerceAtLeast(0)
+            val endLine = (impCtx.stop?.line?.minus(1) ?: startLine).coerceAtLeast(startLine)
+            Triple(node, startLine, startLine..endLine)
         }
         val defDecls = programCtx.defDecl().mapNotNull { defCtx ->
             val node = astBuilder.visitDefDecl(defCtx) as? org.giraffemail.xcode.ast.DefNode
                 ?: return@mapNotNull null
-            val proofLine = (defCtx.start?.line?.minus(1) ?: 0).coerceAtLeast(0)
-            node to proofLine
+            val startLine = (defCtx.start?.line?.minus(1) ?: 0).coerceAtLeast(0)
+            val endLine = (defCtx.stop?.line?.minus(1) ?: startLine).coerceAtLeast(startLine)
+            Triple(node, startLine, startLine..endLine)
         }
 
         val proofDefCtx = programCtx.proofDef()
         val proofNode = astBuilder.visitProofDef(proofDefCtx) as? ProofNode
             ?: throw ProofSyntaxException(0, 0, "Invalid proof definition")
 
+        val headerStartProofLine = (proofDefCtx.start?.line?.minus(1) ?: 0).coerceAtLeast(0)
+
         // Find the 0-indexed line of `{` opening the proof body; fall back to start line.
         val openBraceLine = (0 until proofDefCtx.childCount)
             .mapNotNull { proofDefCtx.getChild(it) as? TerminalNode }
             .firstOrNull { it.text == "{" }
             ?.symbol?.line?.minus(1)
-            ?: (proofDefCtx.start?.line?.minus(1) ?: 0)
+            ?: headerStartProofLine
 
         val statementProofLines = proofDefCtx.proofStatement().map { stmtCtx ->
             val endLine = stmtCtx.stop?.line ?: stmtCtx.start?.line ?: (openBraceLine + 1)
@@ -147,13 +240,15 @@ object ProofToLeanBridge {
         val leanGenerator = LeanGenerator()
         val leanLines = mutableListOf<String>()
         val diagnosticLineMap = mutableListOf<Pair<IntRange, Int>>()
+        val extraProofRanges = mutableListOf<Pair<IntRange, IntRange>>()
 
         // 1. Imports must always appear at the very top of a Lean 4 file.
         if (importDecls.isNotEmpty()) {
-            importDecls.forEach { (impNode, proofLine) ->
+            importDecls.forEach { (impNode, proofLine, proofRange) ->
                 val startLean = leanLines.size
                 leanLines.add(leanGenerator.generateWithNativeMetadata(impNode).code)
                 diagnosticLineMap.add((startLean..startLean) to proofLine)
+                extraProofRanges.add(proofRange to (startLean..startLean))
             }
             leanLines.add("")
         }
@@ -165,12 +260,13 @@ object ProofToLeanBridge {
         leanLines.addAll(preambleLines)
 
         // 3. Emit top-level `def` declarations before the theorem.
-        defDecls.forEach { (defNode, proofLine) ->
+        defDecls.forEach { (defNode, proofLine, proofRange) ->
             val startLean = leanLines.size
             val defLines = leanGenerator.generateWithNativeMetadata(defNode).code.lines()
             leanLines.addAll(defLines)
             val endLean = leanLines.size - 1
             diagnosticLineMap.add((startLean..endLean) to proofLine)
+            extraProofRanges.add(proofRange to (startLean..endLean))
             leanLines.add("")
         }
 
@@ -215,8 +311,64 @@ object ProofToLeanBridge {
             lineMappings = mappings,
             headerProofLine = openBraceLine,
             preambleLineCount = preambleLines.size,
-            extraDiagnosticMappings = diagnosticLineMap
+            extraDiagnosticMappings = diagnosticLineMap,
+            headerStartProofLine = headerStartProofLine,
+            extraProofRanges = extraProofRanges
         )
+    }
+
+    /**
+     * Result of recovering a valid partial transpile by blanking out a single
+     * incomplete line while preserving 0-indexed line numbers for all other lines.
+     */
+    data class RecoveredTranspile(
+        val result: MappedLeanResult,
+        val blankedProofLine: Int
+    )
+
+    /**
+     * Attempts to recover a valid [MappedLeanResult] when [proofCode] has a
+     * syntax error at 0-indexed [errorLine] (for example, while the user is
+     * mid-line typing the next statement).
+     *
+     * Tries blanking [errorLine] first, and if that fails (e.g. an incomplete
+     * statement on the preceding line caused the parser to fail on `}`), tries
+     * blanking the nearest preceding non-blank, non-comment line.
+     */
+    fun tryRecoverTranspile(
+        proofCode: String,
+        errorLine: Int,
+        preamble: String = ""
+    ): RecoveredTranspile? {
+        val lines = proofCode.lines()
+        if (lines.isEmpty()) return null
+
+        val candidates = mutableListOf<Int>()
+        if (errorLine in lines.indices) {
+            candidates.add(errorLine)
+        }
+        var prev = (errorLine - 1).coerceAtMost(lines.lastIndex)
+        while (prev >= 0) {
+            val trimmed = lines[prev].trim()
+            if (trimmed.isNotEmpty() && !trimmed.startsWith("//")) {
+                candidates.add(prev)
+                break
+            }
+            prev--
+        }
+
+        for (candidate in candidates) {
+            if (lines[candidate].isBlank()) continue
+            val patched = lines.toMutableList()
+            patched[candidate] = ""
+            try {
+                val recovered = transpile(patched.joinToString("\n"), preamble = preamble)
+                return RecoveredTranspile(recovered, candidate)
+            } catch (_: ProofSyntaxException) {
+                // Try next candidate
+            }
+        }
+        return null
     }
 }
 
@@ -280,4 +432,319 @@ object ProofGoalFormatter {
             .filter { it.isNotEmpty() }
             .joinToString(" ")
     }
+}
+
+/**
+ * Translates Lean 4 LSP diagnostics into `.proof`-friendly messages and filters
+ * out Lean-only style linters caused by transpiled output (such as
+ * `linter.tacticAnalysis.introMerge`, `linter.style.longLine`, and
+ * `linter.style.whitespace`).
+ */
+object ProofDiagnosticFormatter {
+
+    private val proofGenerator = ProofGenerator()
+
+    private val suppressedLinterOptions = listOf(
+        "linter.tacticAnalysis.introMerge",
+        "linter.style.longLine",
+        "linter.style.whitespace",
+        "linter.style.commandStart"
+    )
+
+    private val linterDisableNoteRegex = Regex(
+        """\n*Note: This linter can be disabled with `set_option [^`]+`"""
+    )
+
+    private val contextBindingRegex = Regex("""^([A-Za-z_][A-Za-z0-9_✝']*(?:\s+[A-Za-z_][A-Za-z0-9_✝']*)*)\s*:\s*(.+)$""")
+
+    private val reverseFunctionAliases: Map<String, String> =
+        org.giraffemail.xcode.leanparser.LeanSyntax.functionAliases.entries.associate { (k, v) -> v to k }
+
+    /**
+     * Returns a `.proof`-syntax diagnostic message, or `null` if the diagnostic
+     * is an unactionable Lean-only style/formatting linter warning.
+     */
+    fun formatMessage(rawMessage: String, severity: Int = 1): String? {
+        if (severity >= 2 && suppressedLinterOptions.any { rawMessage.contains(it) }) {
+            return null
+        }
+
+        val cleaned = linterDisableNoteRegex.replace(rawMessage, "").trimEnd()
+        if (cleaned.isEmpty()) return null
+
+        return cleaned.lines().joinToString("\n") { line ->
+            translateLine(line)
+        }
+    }
+
+    private fun translateLine(line: String): String {
+        val leadingWs = line.takeWhile { it == ' ' || it == '\t' }
+        val trimmed = line.substring(leadingWs.length)
+        if (trimmed.isEmpty()) return line
+
+        // 1. `Try this: <lean tactic>`
+        if (trimmed.startsWith("Try this:")) {
+            val suggestion = trimmed.removePrefix("Try this:").trim()
+            val translated = translateTacticSnippet(suggestion)
+                ?: translateExpressionOrNull(suggestion)
+                ?: replaceLeanTokensInProse(suggestion)
+            return "${leadingWs}Try this: $translated"
+        }
+
+        // 2. Goal target line: `⊢ <lean expr>`
+        if (trimmed.startsWith("⊢")) {
+            val target = trimmed.removePrefix("⊢").trim()
+            val translated = translateExpressionOrNull(target) ?: replaceLeanTokensInProse(target)
+            return "${leadingWs}⊢ $translated"
+        }
+
+        // 3. Context binding line inside goal dumps: `a : ℕ`, `eps : ℝ`, `ha : ∀ (n : ℕ), ...`
+        val ctxMatch = contextBindingRegex.matchEntire(trimmed)
+        if (ctxMatch != null && !isProseHeading(ctxMatch.groupValues[1])) {
+            val names = ctxMatch.groupValues[1].replace("✝", "")
+            val rhs = ctxMatch.groupValues[2].trim()
+            val translatedRhs = translateTypeOrExpr(rhs)
+            return "$leadingWs$names: $translatedRhs"
+        }
+
+        // 4. Indented Lean expression / type lines (e.g., under `has type` / `is expected to have type`)
+        if (leadingWs.isNotEmpty()) {
+            val parsedExpr = translateExpressionOrNull(trimmed)
+            if (parsedExpr != null) {
+                return "$leadingWs$parsedExpr"
+            }
+        }
+
+        // 5. General prose line: translate Lean tactic names, aliases, and symbols
+        return "$leadingWs${replaceLeanTokensInProse(trimmed)}"
+    }
+
+    private fun isProseHeading(left: String): Boolean {
+        val lower = left.lowercase()
+        return lower == "note" || lower == "hint" || lower == "error" || lower == "warning"
+    }
+
+    private fun translateTacticSnippet(snippet: String): String? {
+        return try {
+            val module = LeanParser.parseWithNativeMetadata(snippet, emptyList())
+                as? org.giraffemail.xcode.ast.ModuleNode ?: return null
+            val proof = module.body.singleOrNull() as? ProofNode ?: return null
+            if (proof.body.isEmpty()) return null
+            proof.body.joinToString("; ") { stmt ->
+                proofGenerator.generateWithNativeMetadata(stmt).code
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun translateExpressionOrNull(text: String): String? {
+        val expr = LeanParser.parseExpression(text) ?: return null
+        return proofGenerator.generateWithNativeMetadata(expr).code
+    }
+
+    private fun translateTypeOrExpr(rhs: String): String {
+        // Handle `type := value` local let bindings inside goal context
+        val defIdx = rhs.indexOf(":=")
+        if (defIdx > 0) {
+            val typePart = rhs.substring(0, defIdx).trim()
+            val valPart = rhs.substring(defIdx + 2).trim()
+            val translatedType = translateTypeOrExpr(typePart)
+            val translatedVal = translateExpressionOrNull(valPart) ?: replaceLeanTokensInProse(valPart)
+            return "$translatedType = $translatedVal"
+        }
+
+        // Simple / function types like `ℕ`, `ℝ`, `ℕ → ℝ`
+        val simpleType = translateSimpleType(rhs)
+        if (simpleType != null) return simpleType
+
+        return translateExpressionOrNull(rhs) ?: replaceLeanTokensInProse(rhs)
+    }
+
+    private fun translateSimpleType(text: String): String? {
+        return when (text) {
+            "ℕ" -> "Nat"
+            "ℝ" -> "Real"
+            "ℤ" -> "Int"
+            "Prop" -> "Prop"
+            "ℕ → ℝ" -> "(Nat) => Real"
+            "ℕ → ℕ" -> "(Nat) => Nat"
+            "ℝ → ℝ" -> "(Real) => Real"
+            else -> null
+        }
+    }
+
+    internal fun translateHoverCodeLine(line: String): String {
+        val leadingWs = line.takeWhile { it == ' ' || it == '\t' }
+        val trimmed = line.substring(leadingWs.length)
+        if (trimmed.isEmpty()) return line
+
+        // Handle declaration headers like `def SeqLim : ...`, `theorem Foo : ...`
+        val declMatch = Regex("""^(def|theorem|lemma|axiom|abbrev|structure|inductive)\s+([^\s:]+)\s*:\s*(.+)$""")
+            .matchEntire(trimmed)
+        if (declMatch != null) {
+            val kw = declMatch.groupValues[1]
+            val rawName = declMatch.groupValues[2]
+            val displayName = reverseFunctionAliases[rawName] ?: rawName
+            val rhs = declMatch.groupValues[3].trim()
+            val translatedRhs = translateTypeOrExpr(rhs)
+            return "$leadingWs$kw $displayName: $translatedRhs"
+        }
+
+        // Handle local variable / hypothesis bindings: `someK : ℕ := allN + 4`, `aIs3 : a = 3`, `allN : ℕ`
+        val ctxMatch = contextBindingRegex.matchEntire(trimmed)
+        if (ctxMatch != null && !isProseHeading(ctxMatch.groupValues[1])) {
+            val names = ctxMatch.groupValues[1].replace("✝", "")
+            val rhs = ctxMatch.groupValues[2].trim()
+            if (rhs.contains(":=")) {
+                return "$leadingWs$names: ${translateTypeOrExpr(rhs)}"
+            }
+            val simple = translateSimpleType(rhs)
+            if (simple != null) {
+                return "$leadingWs$names: $simple"
+            }
+            val parsedExpr = LeanParser.parseExpression(rhs)
+            if (parsedExpr != null) {
+                val rendered = proofGenerator.generateWithNativeMetadata(parsedExpr).code
+                val isPropExpr = parsedExpr is org.giraffemail.xcode.ast.CompareNode ||
+                    parsedExpr is org.giraffemail.xcode.ast.QuantifierNode ||
+                    parsedExpr is org.giraffemail.xcode.ast.ImpliesNode
+                val formatted = if (isPropExpr) "Proof[$rendered]" else rendered
+                return "$leadingWs$names: $formatted"
+            }
+            return "$leadingWs$names: ${replaceLeanTokensInProse(rhs)}"
+        }
+
+        return "$leadingWs${translateExpressionOrNull(trimmed) ?: replaceLeanTokensInProse(trimmed)}"
+    }
+
+    internal fun replaceLeanTokensInProse(text: String): String {
+        var result = text
+        // Backticked Lean tactics -> `.proof` equivalents
+        result = result
+            .replace("`linarith`", "`solve by arithmetic`")
+            .replace("`field_simp`", "`goal.fieldSimplify()`")
+            .replace("`norm_num`", "`goal.normalizeNumbers()`")
+            .replace("`simp`", "`goal.simplify()`")
+            .replace("`rewrite`", "`goal.rewrite(...)`")
+            .replace(Regex("""\blinarith\b"""), "solve by arithmetic")
+            .replace(Regex("""\bfield_simp\b"""), "goal.fieldSimplify()")
+            .replace(Regex("""\bnorm_num\b"""), "goal.normalizeNumbers()")
+
+        // Reverse-map Lean lemma aliases (`Nat.le_ceil` -> `ceilBound`, etc.)
+        for ((leanName, proofName) in reverseFunctionAliases) {
+            result = result.replace("`$leanName`", "`$proofName`")
+        }
+
+        // Translate remaining Lean symbols in prose
+        result = result
+            .replace("ℕ", "Nat")
+            .replace("ℝ", "Real")
+            .replace("ℤ", "Int")
+            .replace("≥", ">=")
+            .replace("≤", "<=")
+            .replace("≠", "!=")
+
+        return result
+    }
+}
+
+/**
+ * Translates Lean 4 LSP `textDocument/hover` Markdown responses into `.proof`
+ * syntax (both plain Markdown and HTML for IntelliJ Quick Documentation popups).
+ */
+object ProofHoverFormatter {
+
+    /**
+     * Translates fenced Lean code blocks and prose inside [rawMarkdown] into
+     * `.proof` syntax. Returns `null` if the resulting content is blank.
+     */
+    fun formatMarkdown(rawMarkdown: String): String? {
+        val trimmed = rawMarkdown.trim()
+        if (trimmed.isEmpty()) return null
+
+        val outLines = mutableListOf<String>()
+        var inCodeBlock = false
+        for (line in trimmed.lines()) {
+            val t = line.trim()
+            if (t.startsWith("```")) {
+                inCodeBlock = !inCodeBlock
+                outLines.add(if (inCodeBlock) "```proof" else "```")
+                continue
+            }
+            if (inCodeBlock) {
+                outLines.add(ProofDiagnosticFormatter.translateHoverCodeLine(line))
+            } else {
+                outLines.add(ProofDiagnosticFormatter.replaceLeanTokensInProse(line))
+            }
+        }
+        val result = outLines.joinToString("\n").trim()
+        return result.ifEmpty { null }
+    }
+
+    /**
+     * Renders translated `.proof` hover content as compact HTML suitable for
+     * IntelliJ's `DocumentationProvider` hover popup.
+     */
+    fun formatAsHtml(rawMarkdown: String): String? {
+        val md = formatMarkdown(rawMarkdown) ?: return null
+        val sb = StringBuilder()
+        var inCodeBlock = false
+        val codeBuffer = mutableListOf<String>()
+        val paraBuffer = mutableListOf<String>()
+
+        fun flushPara() {
+            if (paraBuffer.isEmpty()) return
+            val text = paraBuffer.joinToString(" ").trim()
+            paraBuffer.clear()
+            if (text.isNotEmpty()) {
+                sb.append("<p>").append(formatInlineMarkdown(text)).append("</p>")
+            }
+        }
+
+        for (line in md.lines()) {
+            val t = line.trim()
+            if (t.startsWith("```")) {
+                if (inCodeBlock) {
+                    val code = escapeHtml(codeBuffer.joinToString("\n"))
+                    codeBuffer.clear()
+                    sb.append("<pre><code>").append(code).append("</code></pre>")
+                    inCodeBlock = false
+                } else {
+                    flushPara()
+                    inCodeBlock = true
+                }
+                continue
+            }
+            if (inCodeBlock) {
+                codeBuffer.add(line)
+            } else if (t == "***" || t == "---") {
+                flushPara()
+                sb.append("<hr/>")
+            } else if (t.isEmpty()) {
+                flushPara()
+            } else {
+                paraBuffer.add(t)
+            }
+        }
+        if (inCodeBlock && codeBuffer.isNotEmpty()) {
+            sb.append("<pre><code>").append(escapeHtml(codeBuffer.joinToString("\n"))).append("</code></pre>")
+        }
+        flushPara()
+
+        val html = sb.toString().trim()
+        return html.ifEmpty { null }
+    }
+
+    private fun formatInlineMarkdown(text: String): String {
+        val escaped = escapeHtml(text)
+        return Regex("`([^`]+)`").replace(escaped) { match ->
+            "<code>${match.groupValues[1]}</code>"
+        }
+    }
+
+    private fun escapeHtml(text: String): String =
+        text.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
 }

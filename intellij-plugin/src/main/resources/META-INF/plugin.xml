@@ -40,12 +40,19 @@
             language="Proof"
             implementationClass="org.giraffemail.xcode.intellij.lang.ProofCommenter"/>
 
+        <enterHandlerDelegate
+            implementation="org.giraffemail.xcode.intellij.lang.ProofEnterHandler"/>
+
         <editor.linePainter
             implementation="org.giraffemail.xcode.intellij.editor.ProofEditorLinePainter"/>
 
         <externalAnnotator
             language="Proof"
             implementationClass="org.giraffemail.xcode.intellij.editor.ProofExternalAnnotator"/>
+
+        <lang.documentationProvider
+            language="Proof"
+            implementationClass="org.giraffemail.xcode.intellij.editor.ProofDocumentationProvider"/>
 
         <postStartupActivity
             implementation="org.giraffemail.xcode.intellij.editor.ProofProjectActivity"/>

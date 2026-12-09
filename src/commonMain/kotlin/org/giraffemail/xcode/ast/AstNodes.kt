@@ -174,10 +174,11 @@ data class IntroNode(
 ) : StatementNode
 
 // Provide the witness for an existential goal.
-// Surface example: `take N = ceil(1 / eps) + 1` (or anonymous `take _ = ...`)
+// Surface examples: `take N = ceil(1 / eps) + 1`, `take k: Nat = n + 2`, or anonymous `take _ = ...`
 data class WitnessNode(
     val name: String,
-    val value: ExpressionNode
+    val value: ExpressionNode,
+    val typeInfo: TypeInfo = CanonicalTypes.Unknown
 ) : StatementNode
 
 // Assert a named intermediate fact, with an optional proposition (when

@@ -247,6 +247,59 @@ class JsonRpcAndLspClientTest {
         serverThread.join(2_000)
     }
 
+    @Test
+    fun `LeanLspClient queries textDocument hover and extracts markdown content`() {
+        val clientToServerIn = PipedInputStream(64 * 1024)
+        val clientToServerOut = PipedOutputStream(clientToServerIn)
+        val serverToClientIn = PipedInputStream(64 * 1024)
+        val serverToClientOut = PipedOutputStream(serverToClientIn)
+
+        val serverThread = Thread({
+            val reader = BufferedInputStream(clientToServerIn)
+            while (true) {
+                val msg = readLspMessage(reader) ?: break
+                val method = msg.get("method")?.asString
+                val id = msg.get("id")?.asInt
+                when (method) {
+                    "initialize" -> {
+                        val resp = JsonObject().apply {
+                            addProperty("jsonrpc", "2.0")
+                            addProperty("id", id)
+                            add("result", JsonObject().apply { add("capabilities", JsonObject()) })
+                        }
+                        writeLspMessage(serverToClientOut, resp)
+                    }
+                    "textDocument/hover" -> {
+                        val resp = JsonObject().apply {
+                            addProperty("jsonrpc", "2.0")
+                            addProperty("id", id)
+                            add("result", JsonObject().apply {
+                                add("contents", JsonObject().apply {
+                                    addProperty("kind", "markdown")
+                                    addProperty("value", "```lean\nsomeK : ℕ := allN + 4\n```")
+                                })
+                            })
+                        }
+                        writeLspMessage(serverToClientOut, resp)
+                    }
+                    "exit" -> break
+                }
+            }
+        }, "mock-lean-hover-lsp").apply {
+            isDaemon = true
+            start()
+        }
+
+        LeanLspClient.fromStreams(serverToClientIn, clientToServerOut).use { client ->
+            val markdown = client.queryHover("file:///tmp/Exercise03.proof.lean", line = 4, character = 6)
+            assertEquals("```lean\nsomeK : ℕ := allN + 4\n```", markdown)
+            val html = org.giraffemail.xcode.proofparser.ProofHoverFormatter.formatAsHtml(markdown!!)
+            assertEquals("<pre><code>someK: Nat = allN + 4</code></pre>", html)
+        }
+
+        serverThread.join(2_000)
+    }
+
     private fun writeLspMessage(out: OutputStream, obj: JsonObject) {
         val bytes = obj.toString().toByteArray(Charsets.UTF_8)
         out.write("Content-Length: ${bytes.size}\r\n\r\n".toByteArray(Charsets.US_ASCII))

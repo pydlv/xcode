@@ -53,10 +53,12 @@ proofStatement
 //   take eps: Real                  (Lean: intro (eps : ℝ))
 //   take epsPos: Proof[eps > 0]     (Lean: intro (epsPos : eps > 0))
 //   take x                          (plain form recovered from untyped Lean `intro x`)
-//   take N = ceil(1 / eps) + 1      (Lean: let N := ⌈1 / eps⌉₊ + 1 / use N)
+//   take N = ceil(1 / eps) + 1      (Lean: let N := ⌈1 / eps⌉₊ + 1 / use ⌈1 / eps⌉₊ + 1)
+//   take N: Nat = ceil(1 / eps) + 1 (Lean: let N : ℕ := ⌈1 / eps⌉₊ + 1 / use ⌈1 / eps⌉₊ + 1)
 //   take _ = ceil(1 / eps) + 1      (anonymous form recovered from bare Lean `use ...`)
 takeStatement
     : 'take' IDENTIFIER ':' 'Proof' '[' expression ']' ';'? # ProofTakeIntro
+    | 'take' IDENTIFIER ':' typeExpr '=' expression ';'?    # TypedTakeWitness
     | 'take' IDENTIFIER ':' typeExpr ';'?                   # TypedTakeIntro
     | 'take' IDENTIFIER '=' expression ';'?                 # TakeWitness
     | 'take' IDENTIFIER ';'?                                # PlainTakeIntro

@@ -213,7 +213,7 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
                 listOfNotNull(visit(tacticCtx) as? StatementNode)
             }
         }
-        // Collapse `let N := expr` immediately followed by `use N` back into
+        // Collapse `let N := expr` immediately followed by `use N` or `use expr` back into
         // a named WitnessNode("N", expr) so named witnesses round-trip losslessly.
         val body = mutableListOf<StatementNode>()
         var i = 0
@@ -221,13 +221,18 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
             val current = rawBody[i]
             val next = rawBody.getOrNull(i + 1)
             if (current is AssignNode &&
-                current.typeInfo == CanonicalTypes.Unknown &&
                 next is WitnessNode &&
                 next.name.isEmpty() &&
-                next.value is NameNode &&
-                next.value.id == current.target.id
+                ((next.value is NameNode && next.value.id == current.target.id) ||
+                    next.value == current.value)
             ) {
-                body.add(WitnessNode(name = current.target.id, value = current.value))
+                body.add(
+                    WitnessNode(
+                        name = current.target.id,
+                        value = current.value,
+                        typeInfo = current.typeInfo
+                    )
+                )
                 i += 2
             } else {
                 body.add(current)

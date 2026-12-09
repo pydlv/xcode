@@ -253,4 +253,162 @@ class ProofToLeanBridgeTest {
         assertEquals("⊢ abs(1 / cast(n) - 0) < eps", bareCastGoal.inlineText)
         assertTrue(bareCastGoal.transpiledToProof)
     }
+
+    @Test
+    fun `ProofDiagnosticFormatter suppresses Lean-only style linters`() {
+        val introMerge = "Try this: intro (allB : ℕ) (aIs3 : a = 3)\n\n" +
+            "Note: This linter can be disabled with `set_option linter.tacticAnalysis.introMerge false`"
+        assertNull(ProofDiagnosticFormatter.formatMessage(introMerge, severity = 2))
+
+        val longLine = "This line exceeds the 100 character limit, please shorten it!\n\n" +
+            "Note: This linter can be disabled with `set_option linter.style.longLine false`"
+        assertNull(ProofDiagnosticFormatter.formatMessage(longLine, severity = 2))
+    }
+
+    @Test
+    fun `ProofDiagnosticFormatter translates Lean diagnostics into Proof syntax`() {
+        val typeMismatch = """
+            Type mismatch
+              Nat.le_ceil (1 / eps)
+            has type
+              1 / eps ≤ ↑⌈1 / eps⌉₊
+            but is expected to have type
+              1 / eps < ↑N
+        """.trimIndent()
+        val formattedMismatch = ProofDiagnosticFormatter.formatMessage(typeMismatch, severity = 1)
+        assertEquals(
+            """
+            Type mismatch
+              ceilBound(1 / eps)
+            has type
+              1 / eps <= cast(ceil(1 / eps))
+            but is expected to have type
+              1 / eps < cast(N)
+            """.trimIndent(),
+            formattedMismatch
+        )
+
+        val linarithFailure = """
+            linarith failed to find a contradiction
+            a : ℕ → ℝ
+            ha : ∀ (n : ℕ), a n = 1 / ↑n
+            eps : ℝ
+            ⊢ |1 / ↑n - 0| < eps
+        """.trimIndent()
+        val formattedLinarith = ProofDiagnosticFormatter.formatMessage(linarithFailure, severity = 1)
+        assertEquals(
+            """
+            solve by arithmetic failed to find a contradiction
+            a: (Nat) => Real
+            ha: forall (n: Nat) { a(n) == 1 / cast(n) }
+            eps: Real
+            ⊢ abs(1 / cast(n) - 0) < eps
+            """.trimIndent(),
+            formattedLinarith
+        )
+
+        val tryThisSimp = "Try this: simp\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`"
+        assertEquals("Try this: goal.simplify()", ProofDiagnosticFormatter.formatMessage(tryThisSimp, severity = 2))
+
+        val fieldSimpMsg = "Tactic `field_simp` made no progress"
+        assertEquals(
+            "Tactic `goal.fieldSimplify()` made no progress",
+            ProofDiagnosticFormatter.formatMessage(fieldSimpMsg, severity = 1)
+        )
+    }
+
+    @Test
+    fun `typed take witness round-trips between Proof and Lean`() {
+        val proof = """
+            import Mathlib.Tactic.Linarith
+
+            proof Exercise03(): Proof[forall (n: Nat) { exists (k: Nat) { 2 * k == 2 * n + 4 } }] {
+                take allN: Nat
+                take someK: Nat = allN + 2
+                solve by arithmetic
+            }
+        """.trimIndent()
+
+        val ast = ProofParser.parseWithNativeMetadata(proof, emptyList())
+        val lean = LeanGenerator().generateWithNativeMetadata(ast).code
+        val expectedLean = """
+            import Mathlib.Tactic.Linarith
+
+            theorem Exercise03 : ∀ n : ℕ, ∃ k : ℕ, 2 * k = 2 * n + 4 := by
+              intro (allN : ℕ)
+              let someK : ℕ := allN + 2
+              use allN + 2
+              linarith
+        """.trimIndent()
+        assertEquals(expectedLean, lean)
+
+        val reparsed = LeanParser.parseWithNativeMetadata(lean, emptyList())
+        val roundTripped = ProofGenerator().generateWithNativeMetadata(reparsed).code
+        assertEquals(proof, roundTripped)
+    }
+
+    @Test
+    fun `tryRecoverTranspile recovers valid prefix when typing incomplete statement`() {
+        val midTyping = """
+            import Mathlib.Tactic.Linarith
+
+            proof Exercise03(): Proof[forall (n: Nat) { exists (k: Nat) { 2 * k == 2 * n + 4 } }] {
+                take allN: Nat;
+                take someK =
+            }
+        """.trimIndent()
+
+        val ex = assertFailsWith<ProofSyntaxException> {
+            ProofToLeanBridge.transpile(midTyping)
+        }
+        val recovered = ProofToLeanBridge.tryRecoverTranspile(midTyping, ex.line)
+        assertNotNull(recovered)
+        assertEquals(4, recovered.blankedProofLine)
+        // Line 3 (`take allN: Nat;`) keeps its exact original line number in the recovered mapping
+        assertTrue(recovered.result.lineMappings.any { it.proofLine == 3 && !it.isHeader })
+    }
+
+    @Test
+    fun `proofIdentifierToLeanPositions maps witness and parameter identifiers for hover`() {
+        val proof = """
+            import Mathlib.Tactic.Linarith
+
+            proof Exercise03(): Proof[forall (n: Nat) { exists (k: Nat) { 2 * k == 2 * n + 4 } }] {
+                take allN: Nat;
+                take someK = allN + 4;
+            }
+        """.trimIndent()
+
+        val mapped = ProofToLeanBridge.transpile(proof)
+        val leanLines = mapped.leanCode.lines()
+
+        // Line 4 (`take someK = allN + 4;`) generates `  let someK := allN + 4` and `  use allN + 4`
+        val someKPositions = mapped.proofIdentifierToLeanPositions(proofLine = 4, identifier = "someK")
+        assertEquals(1, someKPositions.size)
+        assertEquals("someK", leanLines[someKPositions[0].line].substring(someKPositions[0].character, someKPositions[0].character + 5))
+
+        val allNPositions = mapped.proofIdentifierToLeanPositions(proofLine = 4, identifier = "allN")
+        assertEquals(2, allNPositions.size)
+        assertEquals("allN", leanLines[allNPositions[0].line].substring(allNPositions[0].character, allNPositions[0].character + 4))
+
+        val natPositions = mapped.proofIdentifierToLeanPositions(proofLine = 3, identifier = "Nat")
+        assertEquals(1, natPositions.size)
+        assertEquals("ℕ", leanLines[natPositions[0].line].substring(natPositions[0].character, natPositions[0].character + 1))
+    }
+
+    @Test
+    fun `ProofHoverFormatter translates Lean hover markdown into Proof syntax and HTML`() {
+        val witnessHover = "```lean\nsomeK : ℕ := allN + 4\n```"
+        assertEquals("```proof\nsomeK: Nat = allN + 4\n```", ProofHoverFormatter.formatMarkdown(witnessHover))
+        assertEquals("<pre><code>someK: Nat = allN + 4</code></pre>", ProofHoverFormatter.formatAsHtml(witnessHover))
+
+        val hypHover = "```lean\naIs3 : a = 3\n```"
+        assertEquals("```proof\naIs3: Proof[a == 3]\n```", ProofHoverFormatter.formatMarkdown(hypHover))
+
+        val varHover = "```lean\nallN : ℕ\n```\n***\nNatural number `ℕ`."
+        assertEquals(
+            "<pre><code>allN: Nat</code></pre><hr/><p>Natural number <code>Nat</code>.</p>",
+            ProofHoverFormatter.formatAsHtml(varHover)
+        )
+    }
 }

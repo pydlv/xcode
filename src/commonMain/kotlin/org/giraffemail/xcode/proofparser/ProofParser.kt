@@ -148,6 +148,18 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         )
     }
 
+    override fun visitTypedTakeWitness(ctx: AntlrProofParser.TypedTakeWitnessContext): AstNode {
+        val value = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in take witness statement")
+        val rawName = ctx.IDENTIFIER()?.text ?: ""
+        val name = if (rawName == "_") "" else rawName
+        return WitnessNode(
+            name = name,
+            value = value,
+            typeInfo = resolveTypeExpr(ctx.typeExpr())
+        )
+    }
+
     override fun visitTakeWitness(ctx: AntlrProofParser.TakeWitnessContext): AstNode {
         val value = visit(ctx.expression()) as? ExpressionNode
             ?: UnknownNode("Invalid expression in take witness statement")

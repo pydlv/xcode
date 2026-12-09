@@ -46,6 +46,12 @@ class LeanLspClient private constructor(
             add("capabilities", JsonObject().apply {
                 add("textDocument", JsonObject().apply {
                     add("publishDiagnostics", JsonObject())
+                    add("hover", JsonObject().apply {
+                        add("contentFormat", JsonArray().apply {
+                            add("markdown")
+                            add("plaintext")
+                        })
+                    })
                 })
             })
         }
@@ -143,6 +149,47 @@ class LeanLspClient private constructor(
         if (!goalsEl.isJsonArray) return null
         return goalsEl.asJsonArray.mapNotNull { el ->
             if (el.isJsonPrimitive) el.asString else null
+        }
+    }
+
+    /**
+     * Queries standard LSP `textDocument/hover` at 0-indexed ([line], [character])
+     * and returns the raw Markdown / plaintext hover string, or `null` if none.
+     */
+    fun queryHover(uri: String, line: Int, character: Int, timeoutMs: Long = 3_000): String? {
+        awaitInitialized()
+        val params = JsonObject().apply {
+            add("textDocument", JsonObject().apply {
+                addProperty("uri", uri)
+            })
+            add("position", JsonObject().apply {
+                addProperty("line", line)
+                addProperty("character", character)
+            })
+        }
+        val response = transport.sendRequest("textDocument/hover", params)
+            .get(timeoutMs, TimeUnit.MILLISECONDS)
+            ?: return null
+        if (!response.isJsonObject) return null
+        val contents = response.asJsonObject.get("contents") ?: return null
+        return extractHoverText(contents)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun extractHoverText(contents: JsonElement): String? {
+        return when {
+            contents.isJsonPrimitive -> contents.asString
+            contents.isJsonObject -> {
+                val obj = contents.asJsonObject
+                val value = obj.get("value")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+                val language = obj.get("language")?.takeIf { it.isJsonPrimitive }?.asString
+                if (language != null) "```$language\n$value\n```" else value
+            }
+            contents.isJsonArray -> {
+                contents.asJsonArray.mapNotNull { extractHoverText(it) }
+                    .joinToString("\n\n")
+                    .ifBlank { null }
+            }
+            else -> null
         }
     }
 

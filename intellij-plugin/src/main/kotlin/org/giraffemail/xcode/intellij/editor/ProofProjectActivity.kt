@@ -22,15 +22,20 @@ class ProofProjectActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         val service = ProofGoalService.getInstance(project)
 
-        // Listen for edits across all documents in this project
+        // Listen for edits to `.proof` documents open in this project (ignoring
+        // LightVirtualFile completion copies and editors belonging to other projects)
         EditorFactory.getInstance().eventMulticaster.addDocumentListener(
             object : DocumentListener {
                 override fun documentChanged(event: DocumentEvent) {
                     if (project.isDisposed) return
                     val vFile = FileDocumentManager.getInstance().getFile(event.document) ?: return
-                    if (vFile.fileType == ProofFileType.INSTANCE) {
-                        service.scheduleAnalysis(vFile, event.document.text, delayMs = 350)
+                    if (!vFile.isValid || !vFile.isInLocalFileSystem || vFile.fileType != ProofFileType.INSTANCE) {
+                        return
                     }
+                    if (EditorFactory.getInstance().getEditors(event.document, project).isEmpty()) {
+                        return
+                    }
+                    service.scheduleAnalysis(vFile, event.document.text, delayMs = 350)
                 }
             },
             service
@@ -43,7 +48,9 @@ class ProofProjectActivity : ProjectActivity {
                 override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
                     if (project.isDisposed) return
                     val text = ReadAction.compute<String?, RuntimeException> {
-                        if (!file.isValid || file.fileType != ProofFileType.INSTANCE) return@compute null
+                        if (!file.isValid || !file.isInLocalFileSystem || file.fileType != ProofFileType.INSTANCE) {
+                            return@compute null
+                        }
                         FileDocumentManager.getInstance().getDocument(file)?.text
                     } ?: return
                     service.scheduleAnalysis(file, text, delayMs = 100)
@@ -55,7 +62,7 @@ class ProofProjectActivity : ProjectActivity {
         val initialProofFiles = ReadAction.compute<List<Pair<VirtualFile, String>>, RuntimeException> {
             if (project.isDisposed) return@compute emptyList()
             FileEditorManager.getInstance(project).openFiles
-                .filter { it.isValid && it.fileType == ProofFileType.INSTANCE }
+                .filter { it.isValid && it.isInLocalFileSystem && it.fileType == ProofFileType.INSTANCE }
                 .mapNotNull { file ->
                     val text = FileDocumentManager.getInstance().getDocument(file)?.text ?: return@mapNotNull null
                     file to text

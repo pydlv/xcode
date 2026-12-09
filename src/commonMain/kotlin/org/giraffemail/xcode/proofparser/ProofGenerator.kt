@@ -109,7 +109,8 @@ class ProofGenerator : AbstractAstGenerator() {
     override fun visitWitnessNode(node: WitnessNode): String {
         // Discard `_` for anonymous witnesses recovered from bare Lean `use`.
         val target = node.name.ifEmpty { "_" }
-        return "take $target = ${generateExpression(node.value)}"
+        val typePart = if (node.typeInfo != CanonicalTypes.Unknown) ": ${formatType(node.typeInfo)}" else ""
+        return "take $target$typePart = ${generateExpression(node.value)}"
     }
 
     override fun visitAssertNode(node: AssertNode): String {

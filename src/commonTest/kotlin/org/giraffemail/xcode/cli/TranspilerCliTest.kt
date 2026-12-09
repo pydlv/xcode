@@ -103,7 +103,7 @@ class TranspilerCliTest {
               intro (eps : ℝ)
               intro (epsPos : eps > 0)
               let N := ⌈1 / eps⌉₊ + 1
-              use N
+              use ⌈1 / eps⌉₊ + 1
               intro (n : ℕ)
               intro (hn : n ≥ N)
               rewrite [ha]

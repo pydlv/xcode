@@ -169,10 +169,16 @@ class LeanGenerator : AbstractAstGenerator() {
     }
 
     override fun visitWitnessNode(node: WitnessNode): String {
+        val expr = generateExpression(node.value)
+        val typePart = if (node.typeInfo != CanonicalTypes.Unknown) " : ${formatType(node.typeInfo)}" else ""
         return if (node.name.isNotEmpty()) {
-            "let ${node.name} := ${generateExpression(node.value)}\nuse ${node.name}"
+            "let ${node.name}$typePart := $expr\nuse $expr"
         } else {
-            "use ${generateExpression(node.value)}"
+            if (node.typeInfo != CanonicalTypes.Unknown) {
+                "use ($expr : ${formatType(node.typeInfo)})"
+            } else {
+                "use $expr"
+            }
         }
     }
 

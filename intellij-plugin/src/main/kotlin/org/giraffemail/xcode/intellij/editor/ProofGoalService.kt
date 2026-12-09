@@ -16,7 +16,10 @@ import org.giraffemail.xcode.intellij.lean.LeanServerCommand
 import org.giraffemail.xcode.intellij.lean.LeanToolchainLocator
 import org.giraffemail.xcode.intellij.settings.ProofSettingsState
 import org.giraffemail.xcode.proofparser.FormattedGoal
+import org.giraffemail.xcode.proofparser.MappedLeanResult
+import org.giraffemail.xcode.proofparser.ProofDiagnosticFormatter
 import org.giraffemail.xcode.proofparser.ProofGoalFormatter
+import org.giraffemail.xcode.proofparser.ProofHoverFormatter
 import org.giraffemail.xcode.proofparser.ProofSyntaxException
 import org.giraffemail.xcode.proofparser.ProofToLeanBridge
 import java.io.File
@@ -33,14 +36,16 @@ data class ProofFileAnalysis(
     val goalsByLine: Map<Int, FormattedGoal> = emptyMap(),
     val diagnostics: List<ProofDiagnostic> = emptyList(),
     val statusLine: Int? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val lastMapped: MappedLeanResult? = null,
+    val virtualLeanUri: String? = null
 )
 
 /**
  * Project-level coordinator that debounces edits to `.proof` files, transpiles
  * them into Lean 4 with source maps, queries Lean's `$/lean/plainGoal` for
- * every proof step, formats goals back into `.proof` syntax, and notifies open
- * editors to repaint inline annotations and diagnostics.
+ * every proof step, serves `textDocument/hover` queries translated into `.proof`
+ * syntax, and notifies open editors to repaint inline annotations and diagnostics.
  */
 @Service(Service.Level.PROJECT)
 class ProofGoalService(private val project: Project) : Disposable {
@@ -55,8 +60,42 @@ class ProofGoalService(private val project: Project) : Disposable {
 
     fun getAnalysis(file: VirtualFile): ProofFileAnalysis? = analysisByPath[file.path]
 
+    /**
+     * Queries Lean 4 `textDocument/hover` for the given `.proof` identifier and
+     * formats the result as `.proof`-syntax HTML for IntelliJ's hover popup.
+     */
+    fun queryHoverHtml(
+        file: VirtualFile,
+        proofLine: Int,
+        identifier: String,
+        occurrenceIndex: Int = 0
+    ): String? {
+        if (project.isDisposed || !file.isValid || !file.isInLocalFileSystem) return null
+        val analysis = analysisByPath[file.path] ?: return null
+        val mapped = analysis.lastMapped ?: return null
+        val uri = analysis.virtualLeanUri ?: return null
+        val client = synchronized(clientLock) {
+            activeClient?.takeIf { it.isAlive() }
+        } ?: return null
+
+        val positions = mapped.proofIdentifierToLeanPositions(proofLine, identifier, occurrenceIndex)
+        for (pos in positions) {
+            val rawMarkdown = try {
+                client.queryHover(uri, pos.line, pos.character, timeoutMs = 2_500)
+            } catch (e: Exception) {
+                logger.debug("textDocument/hover query failed at ${pos.line}:${pos.character}", e)
+                null
+            }
+            if (rawMarkdown != null) {
+                val html = ProofHoverFormatter.formatAsHtml(rawMarkdown)
+                if (html != null) return html
+            }
+        }
+        return null
+    }
+
     fun scheduleAnalysis(file: VirtualFile, text: String, delayMs: Int = 350) {
-        if (project.isDisposed) return
+        if (project.isDisposed || !file.isValid || !file.isInLocalFileSystem) return
         alarm.cancelAllRequests()
         alarm.addRequest({ analyzeFile(file, text) }, delayMs)
     }
@@ -92,35 +131,58 @@ class ProofGoalService(private val project: Project) : Disposable {
             configuredLakeWorkspacePath = settings.lakeWorkspacePath
         )
 
-        val preamble = if (settings.useCoreLeanPreamble && (serverCmd == null || !serverCmd.isLakeProject)) {
+        val preamble = if (settings.useCoreLeanPreamble) {
             ProofToLeanBridge.CORE_LEAN_PREAMBLE
         } else {
             ""
         }
 
+        val previous = analysisByPath[file.path]
+        var syntaxDiagnostic: ProofDiagnostic? = null
+        var maxRecoveredProofLine: Int? = null
+
         val mapped = try {
             ProofToLeanBridge.transpile(proofText, preamble = preamble)
         } catch (ex: ProofSyntaxException) {
-            updateAnalysis(
-                file,
-                ProofFileAnalysis(
-                    diagnostics = listOf(
-                        ProofDiagnostic(
-                            line = ex.line,
-                            column = ex.column,
-                            severity = 1,
-                            message = ex.reason
-                        )
+            syntaxDiagnostic = ProofDiagnostic(
+                line = ex.line,
+                column = ex.column,
+                severity = 1,
+                message = ex.reason
+            )
+            val recovered = ProofToLeanBridge.tryRecoverTranspile(proofText, ex.line, preamble = preamble)
+            if (recovered != null) {
+                // Keep live Lean goals for all valid lines strictly above the incomplete line.
+                maxRecoveredProofLine = recovered.blankedProofLine - 1
+                recovered.result
+            } else {
+                // Could not recover a full parse — preserve previously computed goals above
+                // the syntax error so inline hints don't vanish while typing mid-statement.
+                val preservedGoals = previous?.goalsByLine.orEmpty().filterKeys { it < ex.line }
+                updateAnalysis(
+                    file,
+                    ProofFileAnalysis(
+                        goalsByLine = preservedGoals,
+                        diagnostics = listOf(syntaxDiagnostic),
+                        lastMapped = previous?.lastMapped,
+                        virtualLeanUri = previous?.virtualLeanUri
                     )
                 )
-            )
-            return
+                return
+            }
         }
 
         if (serverCmd == null) {
+            val preservedGoals = if (syntaxDiagnostic != null) {
+                previous?.goalsByLine.orEmpty().filterKeys { it < syntaxDiagnostic.line }
+            } else {
+                emptyMap()
+            }
             updateAnalysis(
                 file,
                 ProofFileAnalysis(
+                    goalsByLine = preservedGoals,
+                    diagnostics = listOfNotNull(syntaxDiagnostic),
                     statusLine = mapped.headerProofLine,
                     statusMessage = "Lean 4 not found — run :intellij-plugin:downloadLean or configure path in Settings"
                 )
@@ -130,7 +192,7 @@ class ProofGoalService(private val project: Project) : Disposable {
 
         try {
             // Clear stale diagnostics from any previous toolchain while Lean elaborates
-            if (analysisByPath[file.path]?.goalsByLine.isNullOrEmpty()) {
+            if (previous?.goalsByLine.isNullOrEmpty()) {
                 updateAnalysis(
                     file,
                     ProofFileAnalysis(
@@ -156,6 +218,7 @@ class ProofGoalService(private val project: Project) : Disposable {
             val goalsByLine = LinkedHashMap<Int, FormattedGoal>()
             for (mapping in mapped.lineMappings) {
                 if (project.isDisposed) return
+                if (maxRecoveredProofLine != null && mapping.proofLine > maxRecoveredProofLine) continue
                 val rawGoals = try {
                     client.queryPlainGoal(virtualLeanUri, mapping.leanEndLine, mapping.leanEndColumn)
                 } catch (e: Exception) {
@@ -167,20 +230,46 @@ class ProofGoalService(private val project: Project) : Disposable {
                 }
             }
 
-            val leanDiagnostics = client.getDiagnostics(virtualLeanUri).map { diag ->
-                ProofDiagnostic(
-                    line = mapped.leanLineToProofLine(diag.line),
-                    column = diag.startCharacter,
-                    severity = diag.severity,
-                    message = diag.message
-                )
+            val diagnostics = if (syntaxDiagnostic != null) {
+                // When recovering from a mid-edit syntax error, report the syntax error
+                // and any Lean errors strictly above the blanked line (avoiding noise from
+                // the intentionally omitted incomplete statement).
+                val cutoff = maxRecoveredProofLine ?: Int.MAX_VALUE
+                val priorLeanDiags = client.getDiagnostics(virtualLeanUri).mapNotNull { diag ->
+                    val proofLine = mapped.leanLineToProofLine(diag.line)
+                    if (proofLine > cutoff) return@mapNotNull null
+                    val formattedMsg = ProofDiagnosticFormatter
+                        .formatMessage(diag.message, diag.severity)
+                        ?: return@mapNotNull null
+                    ProofDiagnostic(
+                        line = proofLine,
+                        column = diag.startCharacter,
+                        severity = diag.severity,
+                        message = formattedMsg
+                    )
+                }
+                priorLeanDiags + syntaxDiagnostic
+            } else {
+                client.getDiagnostics(virtualLeanUri).mapNotNull { diag ->
+                    val formattedMsg = ProofDiagnosticFormatter
+                        .formatMessage(diag.message, diag.severity)
+                        ?: return@mapNotNull null
+                    ProofDiagnostic(
+                        line = mapped.leanLineToProofLine(diag.line),
+                        column = diag.startCharacter,
+                        severity = diag.severity,
+                        message = formattedMsg
+                    )
+                }
             }
 
             updateAnalysis(
                 file,
                 ProofFileAnalysis(
                     goalsByLine = goalsByLine,
-                    diagnostics = leanDiagnostics
+                    diagnostics = diagnostics,
+                    lastMapped = mapped,
+                    virtualLeanUri = virtualLeanUri
                 )
             )
         } catch (e: Exception) {
