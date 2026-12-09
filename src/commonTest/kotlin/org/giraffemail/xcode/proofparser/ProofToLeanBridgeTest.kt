@@ -411,4 +411,23 @@ class ProofToLeanBridgeTest {
             ProofHoverFormatter.formatAsHtml(varHover)
         )
     }
+
+    @Test
+    fun `ProofDiagnosticFormatter adds binder tip when rewrite fails under forall`() {
+        val raw = """
+            Tactic `rewrite` failed: Did not find an occurrence of the pattern
+              f ?n
+            in the target expression
+              ∀ (n : ℕ), IsEven (f n)
+
+            f : ℕ → ℕ
+            hf : ∀ (n : ℕ), f n = 2 * n + 6
+            ⊢ ∀ (n : ℕ), IsEven (f n)
+        """.trimIndent()
+        val formatted = ProofDiagnosticFormatter.formatMessage(raw, severity = 1)
+        assertNotNull(formatted)
+        assertTrue(formatted.contains("Tactic `goal.rewrite(...)` failed"))
+        assertTrue(formatted.contains("⊢ forall (n: Nat) { IsEven(f(n)) }"))
+        assertTrue(formatted.contains("Tip: `goal.rewrite(...)` cannot reach inside a `forall`/`exists`/`where` block"))
+    }
 }

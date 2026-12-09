@@ -43,6 +43,9 @@
         <enterHandlerDelegate
             implementation="org.giraffemail.xcode.intellij.lang.ProofEnterHandler"/>
 
+        <backspaceHandlerDelegate
+            implementation="org.giraffemail.xcode.intellij.lang.ProofBackspaceHandler"/>
+
         <editor.linePainter
             implementation="org.giraffemail.xcode.intellij.editor.ProofEditorLinePainter"/>
 

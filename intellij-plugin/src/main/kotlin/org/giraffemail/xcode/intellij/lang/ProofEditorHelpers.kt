@@ -1,5 +1,6 @@
 package org.giraffemail.xcode.intellij.lang
 
+import com.intellij.codeInsight.editorActions.BackspaceHandlerDelegate
 import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegate
 import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegateAdapter
 import com.intellij.lang.BracePair
@@ -104,6 +105,84 @@ class ProofEnterHandler : EnterHandlerDelegateAdapter() {
                     newCaretOffset = caretOffset + replacement.length
                 )
             }
+        }
+    }
+}
+
+internal data class BackspaceIndentEdit(
+    val deleteStart: Int,
+    val deleteEnd: Int,
+    val newCaretOffset: Int
+)
+
+/**
+ * Smart Backspace for `.proof` files: pressing Backspace while positioned in
+ * leading indentation removes the indentation and line break in one step,
+ * moving the caret to the end of the previous line (matching IntelliJ's
+ * standard smart-backspace behavior in Kotlin/Java editors).
+ */
+class ProofBackspaceHandler : BackspaceHandlerDelegate() {
+
+    override fun beforeCharDeleted(c: Char, file: PsiFile, editor: Editor) {
+        // Handled cleanly after the single character deletion in charDeleted.
+    }
+
+    override fun charDeleted(c: Char, file: PsiFile, editor: Editor): Boolean {
+        if (file !is ProofPsiFile) return false
+        if (c != ' ' && c != '\t') return false
+        if (editor.selectionModel.hasSelection()) return false
+
+        val document = editor.document
+        val caretOffset = editor.caretModel.offset
+        val lineNumber = document.getLineNumber(caretOffset)
+        if (lineNumber <= 0) return false
+
+        val lineStart = document.getLineStartOffset(lineNumber)
+        val lineEnd = document.getLineEndOffset(lineNumber)
+        val prevLineEnd = document.getLineEndOffset(lineNumber - 1)
+        val beforeCaret = document.charsSequence.subSequence(lineStart, caretOffset).toString()
+        val afterCaret = document.charsSequence.subSequence(caretOffset, lineEnd).toString()
+
+        val edit = computeBackspaceEdit(
+            deletedChar = c,
+            beforeCaretOnLine = beforeCaret,
+            afterCaretOnLine = afterCaret,
+            prevLineEndOffset = prevLineEnd,
+            caretOffset = caretOffset,
+            lineEndOffset = lineEnd
+        ) ?: return false
+
+        document.deleteString(edit.deleteStart, edit.deleteEnd)
+        editor.caretModel.moveToOffset(edit.newCaretOffset)
+        return true
+    }
+
+    companion object {
+        internal fun computeBackspaceEdit(
+            deletedChar: Char,
+            beforeCaretOnLine: String,
+            afterCaretOnLine: String,
+            prevLineEndOffset: Int,
+            caretOffset: Int,
+            lineEndOffset: Int
+        ): BackspaceIndentEdit? {
+            if (deletedChar != ' ' && deletedChar != '\t') return null
+            if (beforeCaretOnLine.any { it != ' ' && it != '\t' }) return null
+
+            // If the rest of the current line is also blank whitespace, delete the
+            // entire blank line so no trailing spaces remain on the previous line.
+            val deleteEnd = if (afterCaretOnLine.all { it == ' ' || it == '\t' }) {
+                lineEndOffset
+            } else {
+                caretOffset
+            }
+            if (prevLineEndOffset >= deleteEnd) return null
+
+            return BackspaceIndentEdit(
+                deleteStart = prevLineEndOffset,
+                deleteEnd = deleteEnd,
+                newCaretOffset = prevLineEndOffset
+            )
         }
     }
 }

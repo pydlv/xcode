@@ -472,8 +472,19 @@ object ProofDiagnosticFormatter {
         val cleaned = linterDisableNoteRegex.replace(rawMessage, "").trimEnd()
         if (cleaned.isEmpty()) return null
 
-        return cleaned.lines().joinToString("\n") { line ->
+        val translated = cleaned.lines().joinToString("\n") { line ->
             translateLine(line)
+        }
+        val rewriteMissedPattern = translated.contains("Did not find an occurrence of the pattern") ||
+            translated.contains("did not find instance of the pattern")
+        val hasBinderTarget = translated.lines().any { line ->
+            val t = line.trim()
+            t.startsWith("⊢ forall ") || t.startsWith("⊢ exists ") || t.startsWith("⊢ where ")
+        }
+        return if (rewriteMissedPattern && hasBinderTarget) {
+            "$translated\n\nTip: `goal.rewrite(...)` cannot reach inside a `forall`/`exists`/`where` block — use `take` to peel it first."
+        } else {
+            translated
         }
     }
 
