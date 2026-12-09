@@ -35,7 +35,7 @@ class LeanParserTest {
         val RECOVERED_PROOF = """
             proof OneOverNLimZero(
                 a: (Nat) => Real,
-                ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+                ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]
             ): Proof[SeqLim(a, 0)] {
                 goal.rewrite(SeqLim)
                 take eps: Real
@@ -179,7 +179,7 @@ class LeanParserTest {
         val expectedProof = """
             proof EdgeCases(
                 f: ((Nat) => Real) => Real
-            ): Proof[exists N: Nat, N >= 0] {
+            ): Proof[exists (N: Nat) { N >= 0 }] {
                 take x
                 take z: Int
                 take g: Group

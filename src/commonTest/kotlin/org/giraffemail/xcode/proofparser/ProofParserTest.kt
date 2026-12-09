@@ -13,7 +13,7 @@ class ProofParserTest {
         val SAMPLE = """
             proof OneOverNLimZero(
                 a: (Nat) => Real,
-                ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+                ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]
             ): Proof[SeqLim(a, 0)] {
                 goal.rewrite(SeqLim)
                 take eps: Real;
@@ -106,7 +106,7 @@ class ProofParserTest {
         assertEquals("+", sum.op)
         assertIs<CallNode>(sum.left)
 
-        val anonProof = parseProof("proof Anon(): Proof[exists N: Nat, N > 0] { take _ = ceil(1 / eps) + 1 }")
+        val anonProof = parseProof("proof Anon(): Proof[exists (N: Nat) { N > 0 }] { take _ = ceil(1 / eps) + 1 }")
         val anonWitness = assertIs<WitnessNode>(anonProof.body.single())
         assertEquals("", anonWitness.name)
         assertIs<BinaryOpNode>(anonWitness.value)

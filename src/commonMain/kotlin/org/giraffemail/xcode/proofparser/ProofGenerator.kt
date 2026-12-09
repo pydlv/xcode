@@ -42,7 +42,37 @@ class ProofGenerator : AbstractAstGenerator() {
 
     override fun visitDefNode(node: DefNode): String {
         val params = node.params.joinToString(", ") { formatParam(it) }
-        return "def ${node.name}($params): ${formatType(node.returnType)} =\n    ${generateExpression(node.body)}"
+        val bodyStr = if (isBlockExpression(node.body)) {
+            formatMultilineBlock(node.body, "    ")
+        } else {
+            "    ${generateExpression(node.body)}"
+        }
+        return "def ${node.name}($params): ${formatType(node.returnType)} =\n$bodyStr"
+    }
+
+    private fun isBlockExpression(expr: ExpressionNode): Boolean =
+        expr is QuantifierNode || expr is ImpliesNode
+
+    private fun formatMultilineBlock(expr: ExpressionNode, indent: String): String {
+        return when {
+            expr is QuantifierNode && expr.quantifier == "forall" && expr.body is ImpliesNode -> {
+                val typePart = if (expr.varType != CanonicalTypes.Unknown) ": ${formatType(expr.varType)}" else ""
+                val guard = generateExpression(expr.body.premise)
+                val inner = formatMultilineBlock(expr.body.conclusion, "$indent    ")
+                "${indent}forall (${expr.variable}$typePart) where ($guard) {\n$inner\n$indent}"
+            }
+            expr is QuantifierNode -> {
+                val typePart = if (expr.varType != CanonicalTypes.Unknown) ": ${formatType(expr.varType)}" else ""
+                val inner = formatMultilineBlock(expr.body, "$indent    ")
+                "${indent}${expr.quantifier} (${expr.variable}$typePart) {\n$inner\n$indent}"
+            }
+            expr is ImpliesNode -> {
+                val guard = generateExpression(expr.premise)
+                val inner = formatMultilineBlock(expr.conclusion, "$indent    ")
+                "${indent}where ($guard) {\n$inner\n$indent}"
+            }
+            else -> "$indent${generateExpression(expr)}"
+        }
     }
 
     override fun visitProofNode(node: ProofNode): String {
@@ -106,16 +136,16 @@ class ProofGenerator : AbstractAstGenerator() {
 
     override fun visitQuantifierNode(node: QuantifierNode): String {
         val typePart = if (node.varType != CanonicalTypes.Unknown) ": ${formatType(node.varType)}" else ""
-        return "${node.quantifier} ${node.variable}$typePart, ${generateExpression(node.body)}"
+        if (node.quantifier == "forall" && node.body is ImpliesNode) {
+            val guard = generateExpression(node.body.premise)
+            val inner = generateExpression(node.body.conclusion)
+            return "forall (${node.variable}$typePart) where ($guard) { $inner }"
+        }
+        return "${node.quantifier} (${node.variable}$typePart) { ${generateExpression(node.body)} }"
     }
 
     override fun visitImpliesNode(node: ImpliesNode): String {
-        val premiseStr = if (node.premise is ImpliesNode || node.premise is QuantifierNode) {
-            "(${generateExpression(node.premise)})"
-        } else {
-            generateExpression(node.premise)
-        }
-        return "$premiseStr implies ${generateExpression(node.conclusion)}"
+        return "where (${generateExpression(node.premise)}) { ${generateExpression(node.conclusion)} }"
     }
 
     private fun formatType(typeInfo: TypeInfo): String {

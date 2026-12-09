@@ -27,7 +27,7 @@ defDecl
 // Every proof declares its initial scope (parameters) and starting goal:
 //   proof OneOverNLimZero(
 //       a: (Nat) => Real,
-//       ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+//       ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]
 //   ): Proof[SeqLim(a, 0)] { ... }
 proofDef
     : 'proof' proofName '(' proofParamList? ')' ':' 'Proof' '[' expression ']' '{' proofStatement* '}'
@@ -93,9 +93,10 @@ identifierList: IDENTIFIER (',' IDENTIFIER)*;
 arguments: expression (',' expression)*;
 
 expression
-    : ('forall' | 'exists') IDENTIFIER (':' typeExpr)? ',' expression # Quantifier
-    | infixExpr 'implies' expression                                  # Implication
-    | infixExpr                                                       # InfixExpression
+    : 'forall' '(' IDENTIFIER (':' typeExpr)? ')' ('where' '(' expression ')')? '{' expression '}' # ForallExpr
+    | 'exists' '(' IDENTIFIER (':' typeExpr)? ')' '{' expression '}'                                # ExistsExpr
+    | 'where' '(' expression ')' '{' expression '}'                                                 # Implication
+    | infixExpr                                                                                     # InfixExpression
     ;
 
 infixExpr

@@ -25,14 +25,17 @@ import Mathlib.Algebra.Order.Archimedean.Real.Basic
 import Mathlib.Tactic.Linarith
 
 def SeqLim(a: (Nat) => Real, L: Real): Prop =
-    forall eps: Real, eps > 0 implies
-    exists N: Nat,
-    forall n: Nat, n >= N implies
-    abs(a(n) - L) < eps
+    forall (eps: Real) where (eps > 0) {
+        exists (N: Nat) {
+            forall (n: Nat) where (n >= N) {
+                abs(a(n) - L) < eps
+            }
+        }
+    }
 
 proof OneOverNLimZero(
     a: (Nat) => Real,
-    ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+    ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]
 ): Proof[SeqLim(a, 0)] {
     goal.rewrite(SeqLim)
     take eps: Real

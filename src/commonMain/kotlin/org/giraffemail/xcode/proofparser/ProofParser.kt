@@ -234,14 +234,35 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
 
     // --- Expressions ---
 
-    override fun visitQuantifier(ctx: AntlrProofParser.QuantifierContext): AstNode {
-        val quantifier = ctx.getChild(0)?.text ?: "forall"
+    override fun visitForallExpr(ctx: AntlrProofParser.ForallExprContext): AstNode {
         val variable = ctx.IDENTIFIER()?.text ?: ""
         val varType = ctx.typeExpr()?.let { resolveTypeExpr(it) } ?: CanonicalTypes.Unknown
-        val body = visit(ctx.expression()) as? ExpressionNode
-            ?: UnknownNode("Invalid body in quantifier")
+        val expressions = ctx.expression()
+        val body = if (expressions.size == 2) {
+            val guard = visit(expressions[0]) as? ExpressionNode
+                ?: UnknownNode("Invalid guard in forall where clause")
+            val inner = visit(expressions[1]) as? ExpressionNode
+                ?: UnknownNode("Invalid body in forall")
+            ImpliesNode(premise = guard, conclusion = inner)
+        } else {
+            expressions.firstOrNull()?.let { visit(it) as? ExpressionNode }
+                ?: UnknownNode("Invalid body in forall")
+        }
         return QuantifierNode(
-            quantifier = quantifier,
+            quantifier = "forall",
+            variable = variable,
+            varType = varType,
+            body = body
+        )
+    }
+
+    override fun visitExistsExpr(ctx: AntlrProofParser.ExistsExprContext): AstNode {
+        val variable = ctx.IDENTIFIER()?.text ?: ""
+        val varType = ctx.typeExpr()?.let { resolveTypeExpr(it) } ?: CanonicalTypes.Unknown
+        val body = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid body in exists")
+        return QuantifierNode(
+            quantifier = "exists",
             variable = variable,
             varType = varType,
             body = body
@@ -249,10 +270,11 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
     }
 
     override fun visitImplication(ctx: AntlrProofParser.ImplicationContext): AstNode {
-        val premise = visit(ctx.infixExpr()) as? ExpressionNode
-            ?: UnknownNode("Invalid premise in implication")
-        val conclusion = visit(ctx.expression()) as? ExpressionNode
-            ?: UnknownNode("Invalid conclusion in implication")
+        val expressions = ctx.expression()
+        val premise = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid premise in where clause")
+        val conclusion = expressions.getOrNull(1)?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid body in where clause")
         return ImpliesNode(premise = premise, conclusion = conclusion)
     }
 

@@ -131,7 +131,7 @@ data class ForLoopNode(
 
 // A parameter in a proof signature (initial scope: data or hypothesis):
 //   `a: (Nat) => Real`                               -> ProofParam("a", Function(Natural, Real))
-//   `ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]`  -> ProofParam("ha", Proposition, proposition = ...)
+//   `ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]`  -> ProofParam("ha", Proposition, proposition = ...)
 data class ProofParam(
     val name: String,
     val typeInfo: TypeInfo = CanonicalTypes.Unknown,
@@ -209,8 +209,9 @@ data class SolveNode(
 ) : StatementNode
 
 // Quantified proposition expression:
-//   `forall n: Nat, a(n) == 1 / Real(n)`
-//   `exists N: Nat, ...`
+//   `forall (n: Nat) { a(n) == 1 / Real(n) }`
+//   `forall (n: Nat) where (n >= N) { ... }`
+//   `exists (N: Nat) { ... }`
 data class QuantifierNode(
     val quantifier: String,
     val variable: String,
@@ -219,7 +220,7 @@ data class QuantifierNode(
 ) : ExpressionNode
 
 // Logical implication expression:
-//   `eps > 0 implies ...`  (Lean: `eps > 0 → ...`)
+//   `where (eps > 0) { ... }`  (Lean: `eps > 0 → ...`)
 data class ImpliesNode(
     val premise: ExpressionNode,
     val conclusion: ExpressionNode

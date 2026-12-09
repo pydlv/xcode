@@ -20,7 +20,7 @@ class ProofToLeanBridgeTest {
                 a: Nat,
                 b: Nat,
                 h: Proof[a == b]
-            ): Proof[forall c: Nat, a + c == b + c] {
+            ): Proof[forall (c: Nat) { a + c == b + c }] {
                 take c: Nat
                 goal.rewrite(h)
                 goal.simplify()
@@ -71,7 +71,7 @@ class ProofToLeanBridgeTest {
     @Test
     fun `transpile shifts Lean line numbers by preamble length and handles multiline witness`() {
         val proof = """
-            proof WitnessDemo(eps: Real): Proof[exists N: Nat, Real(N) > eps] {
+            proof WitnessDemo(eps: Real): Proof[exists (N: Nat) { Real(N) > eps }] {
                 take N = ceil(1 / eps) + 1
                 solve by arithmetic
             }
@@ -112,11 +112,11 @@ class ProofToLeanBridgeTest {
     fun `LeanParser parseExpression handles parenthesized quantifiers from Lean pretty printer`() {
         val expr = LeanParser.parseExpression("∀ (n : ℕ), n + 0 = n")
         assertNotNull(expr)
-        assertEquals("forall n: Nat, n + 0 == n", ProofGenerator().generateWithNativeMetadata(expr).code)
+        assertEquals("forall (n: Nat) { n + 0 == n }", ProofGenerator().generateWithNativeMetadata(expr).code)
 
         val multiBinder = LeanParser.parseExpression("∀ (a b : ℕ), a + b = b + a")
         assertNotNull(multiBinder)
-        assertEquals("forall a: Nat, forall b: Nat, a + b == b + a", ProofGenerator().generateWithNativeMetadata(multiBinder).code)
+        assertEquals("forall (a: Nat) { forall (b: Nat) { a + b == b + a } }", ProofGenerator().generateWithNativeMetadata(multiBinder).code)
     }
 
     @Test
@@ -130,7 +130,7 @@ class ProofToLeanBridgeTest {
         val formatted = ProofGoalFormatter.formatGoals(
             listOf("a b : ℕ\nh : a = b\n⊢ ∀ (c : ℕ), a + c = b + c")
         )
-        assertEquals("⊢ forall c: Nat, a + c == b + c", formatted.inlineText)
+        assertEquals("⊢ forall (c: Nat) { a + c == b + c }", formatted.inlineText)
         assertTrue(formatted.transpiledToProof)
         assertFalse(formatted.accomplished)
     }
@@ -159,16 +159,22 @@ class ProofToLeanBridgeTest {
     }
 
     @Test
-    fun `import def implies and abs round-trip losslessly between Proof and Lean`() {
+    fun `import def where and abs round-trip losslessly between Proof and Lean`() {
         val proof = """
             import Mathlib
 
             def SeqLim(a: (Nat) => Real, L: Real): Prop =
-                forall eps: Real, eps > 0 implies exists N: Nat, forall n: Nat, n >= N implies abs(a(n) - L) < eps
+                forall (eps: Real) where (eps > 0) {
+                    exists (N: Nat) {
+                        forall (n: Nat) where (n >= N) {
+                            abs(a(n) - L) < eps
+                        }
+                    }
+                }
 
             proof OneOverNLimZero(
                 a: (Nat) => Real,
-                ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+                ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]
             ): Proof[SeqLim(a, 0)] {
                 goal.rewrite(SeqLim)
             }
@@ -211,14 +217,23 @@ class ProofToLeanBridgeTest {
         assertEquals("⊢ abs(a(n) - 0) < eps", goalWithAbs.inlineText)
         assertTrue(goalWithAbs.transpiledToProof)
 
-        val goalWithImplies = ProofGoalFormatter.formatGoals(
+        val goalWithWhere = ProofGoalFormatter.formatGoals(
             listOf("⊢ ∀ (eps : ℝ), eps > 0 → ∃ (N : ℕ), ∀ (n : ℕ), n ≥ N → |a n - 0| < eps")
         )
         assertEquals(
-            "⊢ forall eps: Real, eps > 0 implies exists N: Nat, forall n: Nat, n >= N implies abs(a(n) - 0) < eps",
-            goalWithImplies.inlineText
+            "⊢ forall (eps: Real) where (eps > 0) { exists (N: Nat) { forall (n: Nat) where (n >= N) { abs(a(n) - 0) < eps } } }",
+            goalWithWhere.inlineText
         )
-        assertTrue(goalWithImplies.transpiledToProof)
+        assertTrue(goalWithWhere.transpiledToProof)
+
+        val standaloneWhere = ProofGoalFormatter.formatGoals(
+            listOf("⊢ eps > 0 → ∃ N, ∀ n ≥ N, |a n - 0| < eps")
+        )
+        assertEquals(
+            "⊢ where (eps > 0) { exists (N) { forall (n) where (n >= N) { abs(a(n) - 0) < eps } } }",
+            standaloneWhere.inlineText
+        )
+        assertTrue(standaloneWhere.transpiledToProof)
     }
 
     @Test
@@ -227,7 +242,7 @@ class ProofToLeanBridgeTest {
             listOf("a : ℕ → ℝ\neps : ℝ\n⊢ ∃ N, ∀ n ≥ N, |a n - 0| < eps")
         )
         assertEquals(
-            "⊢ exists N, forall n, n >= N implies abs(a(n) - 0) < eps",
+            "⊢ exists (N) { forall (n) where (n >= N) { abs(a(n) - 0) < eps } }",
             boundedGoal.inlineText
         )
         assertTrue(boundedGoal.transpiledToProof)

@@ -30,8 +30,8 @@ class ProofHighlightingLexerTest {
             /* block comment */
             import Mathlib
             def SeqLim(a: (Nat) => Real, L: Real): Prop =
-                forall eps: Real, eps > 0 implies abs(a(0) - L) < eps
-            proof Demo(a: (Nat) => Real, h: Proof[a(0) == 1.5]): Proof[forall n: Nat, n >= 0] {
+                forall (eps: Real) where (eps > 0) { abs(a(0) - L) < eps }
+            proof Demo(a: (Nat) => Real, h: Proof[a(0) == 1.5]): Proof[forall (n: Nat) { n >= 0 }] {
                 take n: Nat
                 let bound = ceilBound(1 / 2)
                 goal.simplify()
@@ -48,7 +48,7 @@ class ProofHighlightingLexerTest {
         assertEquals(ProofTokenTypes.IDENTIFIER to "Mathlib", nonWs[3])
 
         assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "def"))
-        assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "implies"))
+        assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "where"))
         assertTrue(nonWs.contains(ProofTokenTypes.BUILTIN_FN to "abs"))
         assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "proof"))
         assertTrue(nonWs.contains(ProofTokenTypes.BUILTIN_TYPE to "Nat"))

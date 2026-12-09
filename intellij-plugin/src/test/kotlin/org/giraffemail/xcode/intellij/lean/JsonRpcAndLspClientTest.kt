@@ -34,7 +34,7 @@ class JsonRpcAndLspClientTest {
                 a: Nat,
                 b: Nat,
                 h: Proof[a == b]
-            ): Proof[forall c: Nat, a + c == b + c] {
+            ): Proof[forall (c: Nat) { a + c == b + c }] {
                 take c: Nat
                 goal.rewrite(h)
                 goal.simplify()
@@ -144,7 +144,7 @@ class JsonRpcAndLspClientTest {
                 mapping.proofLine to ProofGoalFormatter.formatGoals(goals!!)
             }
 
-            assertEquals("⊢ forall c: Nat, a + c == b + c", formattedByProofLine[4]?.inlineText)
+            assertEquals("⊢ forall (c: Nat) { a + c == b + c }", formattedByProofLine[4]?.inlineText)
             assertEquals("⊢ a + c == b + c", formattedByProofLine[5]?.inlineText)
             assertEquals("⊢ b + c == b + c", formattedByProofLine[6]?.inlineText)
             assertEquals("✓ goals accomplished", formattedByProofLine[7]?.inlineText)

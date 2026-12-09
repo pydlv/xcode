@@ -12,7 +12,7 @@ class LeanGeneratorTest {
         val source = """
             proof OneOverNLimZero(
                 a: (Nat) => Real,
-                ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
+                ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]
             ): Proof[SeqLim(a, 0)] {
                 goal.rewrite(SeqLim)
                 take eps: Real
