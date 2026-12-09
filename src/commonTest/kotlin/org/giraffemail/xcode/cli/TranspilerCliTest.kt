@@ -108,7 +108,7 @@ class TranspilerCliTest {
               intro (hn : n ≥ N)
               rewrite [ha]
               field_simp
-              have bound : 1 / eps < (↑N : ℝ) := le_ceil (1 / eps)
+              have bound : 1 / eps < (↑N : ℝ) := Nat.le_ceil (1 / eps)
               have scaled : eps * (↑n : ℝ) ≥ eps * (↑N : ℝ) := mul_le_mul_of_nonneg_left (by exact_mod_cast hn) epsPos.le
               linarith [scaled, bound]
         """.trimIndent()

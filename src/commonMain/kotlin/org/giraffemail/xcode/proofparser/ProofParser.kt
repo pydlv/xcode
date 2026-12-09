@@ -61,9 +61,30 @@ object ProofParser : AbstractAntlrParser<ProofLexer, AntlrProofParser, AntlrProo
 class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
 
     override fun visitProgram(ctx: AntlrProofParser.ProgramContext): AstNode {
+        val statements = mutableListOf<StatementNode>()
+        ctx.importDecl().forEach { imp ->
+            (visit(imp) as? StatementNode)?.let { statements.add(it) }
+        }
+        ctx.defDecl().forEach { def ->
+            (visit(def) as? StatementNode)?.let { statements.add(it) }
+        }
         val proof = visit(ctx.proofDef()) as? ProofNode
             ?: UnknownNode("Invalid proof definition")
-        return ModuleNode(listOf(proof))
+        statements.add(proof)
+        return ModuleNode(statements)
+    }
+
+    override fun visitImportDecl(ctx: AntlrProofParser.ImportDeclContext): AstNode {
+        return ImportNode(module = ctx.modulePath()?.text ?: "")
+    }
+
+    override fun visitDefDecl(ctx: AntlrProofParser.DefDeclContext): AstNode {
+        val name = ctx.IDENTIFIER()?.text ?: ""
+        val params = ctx.proofParamList()?.proofParam()?.map { buildProofParam(it) } ?: emptyList()
+        val returnType = ctx.typeExpr()?.let { resolveTypeExpr(it) } ?: CanonicalTypes.Unknown
+        val body = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid body in def declaration")
+        return DefNode(name = name, params = params, returnType = returnType, body = body)
     }
 
     override fun visitProofDef(ctx: AntlrProofParser.ProofDefContext): AstNode {
@@ -225,6 +246,14 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
             varType = varType,
             body = body
         )
+    }
+
+    override fun visitImplication(ctx: AntlrProofParser.ImplicationContext): AstNode {
+        val premise = visit(ctx.infixExpr()) as? ExpressionNode
+            ?: UnknownNode("Invalid premise in implication")
+        val conclusion = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid conclusion in implication")
+        return ImpliesNode(premise = premise, conclusion = conclusion)
     }
 
     override fun visitInfixExpression(ctx: AntlrProofParser.InfixExpressionContext): AstNode {

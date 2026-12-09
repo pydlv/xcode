@@ -41,6 +41,10 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                 is ModuleNode -> {
                     node.body.forEach { collectFromNode(it) }
                 }
+                is DefNode -> {
+                    node.params.forEach { param -> param.proposition?.let { collectFromNode(it) } }
+                    collectFromNode(node.body)
+                }
                 is ProofNode -> {
                     node.params.forEach { param -> param.proposition?.let { collectFromNode(it) } }
                     node.goal?.let { collectFromNode(it) }
@@ -61,6 +65,10 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                 }
                 is QuantifierNode -> {
                     collectFromNode(node.body)
+                }
+                is ImpliesNode -> {
+                    collectFromNode(node.premise)
+                    collectFromNode(node.conclusion)
                 }
                 is FunctionDefNode -> {
                     // Extract function metadata with native TypeInfo
@@ -195,6 +203,8 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is IfNode -> visitIfNode(statement)
             is ForLoopNode -> visitForLoopNode(statement)
             is ReturnNode -> visitReturnNode(statement)
+            is ImportNode -> visitImportNode(statement)
+            is DefNode -> visitDefNode(statement)
             is ProofNode -> visitProofNode(statement)
             is IntroNode -> visitIntroNode(statement)
             is WitnessNode -> visitWitnessNode(statement)
@@ -210,6 +220,14 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
     // generators do not have to implement proof support. The default
     // rendering is a comment; generators that target proof-aware languages
     // (Lean, the proof language itself) override these.
+
+    open fun visitImportNode(node: ImportNode): String {
+        return "// import ${node.module}"
+    }
+
+    open fun visitDefNode(node: DefNode): String {
+        return "// def ${node.name} = ${generateExpression(node.body)}"
+    }
 
     open fun visitProofNode(node: ProofNode): String {
         val body = node.body.joinToString("\n") { generateStatement(it) }
@@ -241,6 +259,10 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
         return "${node.quantifier} ${node.variable}, ${generateExpression(node.body)}"
     }
 
+    open fun visitImpliesNode(node: ImpliesNode): String {
+        return "${generateExpression(node.premise)} implies ${generateExpression(node.conclusion)}"
+    }
+
     // Dispatch for expression-level nodes
     open fun generateExpression(expression: ExpressionNode): String {
         return when (expression) {
@@ -251,6 +273,7 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is BinaryOpNode -> visitBinaryOpNode(expression)
             is CompareNode -> visitCompareNode(expression)
             is QuantifierNode -> visitQuantifierNode(expression)
+            is ImpliesNode -> visitImpliesNode(expression)
             is ListNode -> visitListNode(expression)
             is TupleNode -> visitTupleNode(expression)
             is UnknownNode -> visitUnknownNode(expression)

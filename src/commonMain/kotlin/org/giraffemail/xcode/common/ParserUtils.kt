@@ -127,6 +127,15 @@ object ParserUtils {
                 is CallStatementNode -> {
                     assignments.addAll(collectAssignmentNodes(node.call))
                 }
+                is ImportNode -> {
+                    // No expressions to collect from an import statement.
+                }
+                is DefNode -> {
+                    node.params.forEach { param ->
+                        param.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    }
+                    assignments.addAll(collectAssignmentNodes(node.body))
+                }
                 is ProofNode -> {
                     node.params.forEach { param ->
                         param.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
@@ -152,6 +161,10 @@ object ParserUtils {
                 }
                 is QuantifierNode -> {
                     assignments.addAll(collectAssignmentNodes(node.body))
+                }
+                is ImpliesNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.premise))
+                    assignments.addAll(collectAssignmentNodes(node.conclusion))
                 }
                 is BinaryOpNode -> {
                     assignments.addAll(collectAssignmentNodes(node.left))

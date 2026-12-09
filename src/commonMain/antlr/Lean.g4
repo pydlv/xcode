@@ -17,8 +17,20 @@ import CommonLexerRules; // Import common lexer rules
 // when present.
 
 program
-    : theoremDef EOF # TheoremProgram
-    | tactic* EOF    # TacticProgram
+    : importDecl* defDecl* theoremDef EOF # TheoremProgram
+    | tactic* EOF                         # TacticProgram
+    ;
+
+// Standalone entry point used to parse Lean goal expressions (from $/lean/plainGoal)
+// back into the shared AST for display in .proof syntax.
+expressionOnly: expression EOF ;
+
+importDecl: 'import' modulePath ;
+
+modulePath: IDENTIFIER ('.' IDENTIFIER)* ;
+
+defDecl
+    : 'def' IDENTIFIER theoremParam* ':' typeExpr ':=' expression
     ;
 
 // theorem OneOverNLimZero
@@ -103,9 +115,16 @@ typeAtom
     | '(' typeExpr ')'      # ParenTypeAtom
     ;
 
+quantifierBinder
+    : '(' IDENTIFIER+ ':' typeExpr ')'
+    ;
+
 expression
-    : ('∀' | '∃') IDENTIFIER (':' typeExpr)? ',' expression # Quantifier
-    | infixExpr                                             # InfixExpression
+    : ('∀' | '∃') quantifierBinder+ ',' expression                                          # ParenQuantifier
+    | ('∀' | '∃') IDENTIFIER ('≥' | '≤' | '>' | '<' | '=' | '≠') infixExpr ',' expression   # BoundedQuantifier
+    | ('∀' | '∃') IDENTIFIER (':' typeExpr)? ',' expression                                 # Quantifier
+    | infixExpr '→' expression                                                              # Implication
+    | infixExpr                                                                             # InfixExpression
     ;
 
 infixExpr
@@ -122,6 +141,8 @@ appExpr: atomExpr+ ;
 atomExpr
     : atomExpr '.' IDENTIFIER                   # MemberAccess
     | '⌈' expression '⌉₊'                       # Ceil
+    | '|' expression '|'                        # Abs
+    | '↑' atomExpr                              # BareCast
     | '(' '↑' expression ':' typeExpr ')'       # Cast
     | '(' 'by' 'exact_mod_cast' expression ')'  # ExactModCast
     | '(' expression ')'                        # Paren

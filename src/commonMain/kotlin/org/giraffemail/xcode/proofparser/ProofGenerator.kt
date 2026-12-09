@@ -20,6 +20,31 @@ class ProofGenerator : AbstractAstGenerator() {
 
     override fun formatFunctionName(name: String): String = name
 
+    override fun visitModuleNode(node: ModuleNode): String {
+        if (node.body.size <= 1) {
+            return super.visitModuleNode(node)
+        }
+        val sb = StringBuilder()
+        node.body.forEachIndexed { index, stmt ->
+            if (index > 0) {
+                val prev = node.body[index - 1]
+                val sep = if (prev is ImportNode && stmt is ImportNode) "\n" else "\n\n"
+                sb.append(sep)
+            }
+            sb.append(generateStatement(stmt))
+        }
+        return sb.toString()
+    }
+
+    override fun visitImportNode(node: ImportNode): String {
+        return "import ${node.module}"
+    }
+
+    override fun visitDefNode(node: DefNode): String {
+        val params = node.params.joinToString(", ") { formatParam(it) }
+        return "def ${node.name}($params): ${formatType(node.returnType)} =\n    ${generateExpression(node.body)}"
+    }
+
     override fun visitProofNode(node: ProofNode): String {
         val goalStr = node.goal?.let { generateExpression(it) } ?: "_"
         val header = if (node.params.isEmpty()) {
@@ -82,6 +107,15 @@ class ProofGenerator : AbstractAstGenerator() {
     override fun visitQuantifierNode(node: QuantifierNode): String {
         val typePart = if (node.varType != CanonicalTypes.Unknown) ": ${formatType(node.varType)}" else ""
         return "${node.quantifier} ${node.variable}$typePart, ${generateExpression(node.body)}"
+    }
+
+    override fun visitImpliesNode(node: ImpliesNode): String {
+        val premiseStr = if (node.premise is ImpliesNode || node.premise is QuantifierNode) {
+            "(${generateExpression(node.premise)})"
+        } else {
+            generateExpression(node.premise)
+        }
+        return "$premiseStr implies ${generateExpression(node.conclusion)}"
     }
 
     private fun formatType(typeInfo: TypeInfo): String {

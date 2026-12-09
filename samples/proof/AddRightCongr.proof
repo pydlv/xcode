@@ -1,0 +1,12 @@
+// Core Lean 4 sample (no Mathlib required):
+// Open in IntelliJ IDEA with the Proof Language (xcode) plugin enabled to see
+// live end-of-line goal states transpiled back into .proof syntax.
+proof AddRightCongr(
+    a: Nat,
+    b: Nat,
+    h: Proof[a == b]
+): Proof[forall c: Nat, a + c == b + c] {
+    take c: Nat
+    goal.rewrite(h)
+    goal.simplify()
+}

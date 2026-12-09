@@ -42,7 +42,7 @@ class LeanGeneratorTest {
               intro (hn : n ≥ N)
               rewrite [ha]
               field_simp
-              have bound : 1 / eps < (↑N : ℝ) := le_ceil (1 / eps)
+              have bound : 1 / eps < (↑N : ℝ) := Nat.le_ceil (1 / eps)
               have scaled : eps * (↑n : ℝ) ≥ eps * (↑N : ℝ) := mul_le_mul_of_nonneg_left (by exact_mod_cast hn) epsPos.le
               linarith [scaled, bound]
         """.trimIndent()
@@ -145,7 +145,7 @@ class LeanGeneratorTest {
         val expectedLean = """
             theorem LocalLets : True := by
               let invEps : ℝ := 1 / eps
-              let bound := le_ceil (1 / eps)
+              let bound := Nat.le_ceil (1 / eps)
               have fact := by sorry -- TODO: no proof supplied in source
         """.trimIndent()
 

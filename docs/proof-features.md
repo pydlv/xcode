@@ -11,16 +11,25 @@ xcode -s lean -t proof samples/proof/OneOverNLimZero.lean
 # writes samples/proof/OneOverNLimZero.proof (round-trips losslessly)
 ```
 
-Each `.proof` file declares its initial scope (parameters) and starting goal
-as a typed function signature, transpiling directly to a Lean 4 `theorem`
-with a `:= by` tactic body. External imports and definitions (such as
-`SeqLim`) live outside the transpiler.
+Each `.proof` file can optionally declare top-level `import` and `def`
+declarations, followed by a typed `proof` header specifying its initial scope
+(parameters) and starting goal, transpiling directly to a self-contained Lean 4
+file with a `theorem ... := by` tactic body.
 
 ## Example
 
 Source (`samples/proof/OneOverNLimZero.proof`):
 
 ```
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Tactic.Linarith
+
+def SeqLim(a: (Nat) => Real, L: Real): Prop =
+    forall eps: Real, eps > 0 implies
+    exists N: Nat,
+    forall n: Nat, n >= N implies
+    abs(a(n) - L) < eps
+
 proof OneOverNLimZero(
     a: (Nat) => Real,
     ha: Proof[forall n: Nat, a(n) == 1 / Real(n)]
@@ -32,16 +41,27 @@ proof OneOverNLimZero(
     take n: Nat
     take hn: Proof[n >= N]
     goal.rewrite(ha)
-    goal.fieldSimplify()
-    let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)
-    let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)
-    solve by arithmetic [scaled, bound]
+    let nPos: Proof[Real(n) > 0] = cast(Nat.lt_of_lt_of_le(Nat.succ_pos(ceil(1 / eps)), hn))
+    let ceilLe: Proof[1 / eps <= Real(ceil(1 / eps))] = ceilBound(1 / eps)
+    let ceilLtN: Proof[Real(ceil(1 / eps)) < Real(N)] = cast(Nat.lt_succ_self(ceil(1 / eps)))
+    let bound: Proof[1 / eps < Real(N)] = lt_of_le_of_lt(ceilLe, ceilLtN)
+    let hnReal: Proof[Real(n) >= Real(N)] = cast(hn)
+    goal.rewrite(sub_zero)
+    goal.rewrite(abs_of_pos(one_div_pos.mpr(nPos)))
+    goal.rewrite(one_div_lt(nPos, epsPos))
+    solve by arithmetic [bound, hnReal]
 }
 ```
 
 Generated Lean:
 
 ```lean
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Tactic.Linarith
+
+def SeqLim (a : ℕ → ℝ) (L : ℝ) : Prop :=
+  ∀ eps : ℝ, eps > 0 → ∃ N : ℕ, ∀ n : ℕ, n ≥ N → |a n - L| < eps
+
 theorem OneOverNLimZero
     (a : ℕ → ℝ)
     (ha : ∀ n : ℕ, a n = 1 / (↑n : ℝ)) :
@@ -54,10 +74,15 @@ theorem OneOverNLimZero
   intro (n : ℕ)
   intro (hn : n ≥ N)
   rewrite [ha]
-  field_simp
-  have bound : 1 / eps < (↑N : ℝ) := le_ceil (1 / eps)
-  have scaled : eps * (↑n : ℝ) ≥ eps * (↑N : ℝ) := mul_le_mul_of_nonneg_left (by exact_mod_cast hn) epsPos.le
-  linarith [scaled, bound]
+  have nPos : (↑n : ℝ) > 0 := (by exact_mod_cast Nat.lt_of_lt_of_le (Nat.succ_pos ⌈1 / eps⌉₊) hn)
+  have ceilLe : 1 / eps ≤ (↑⌈1 / eps⌉₊ : ℝ) := Nat.le_ceil (1 / eps)
+  have ceilLtN : (↑⌈1 / eps⌉₊ : ℝ) < (↑N : ℝ) := (by exact_mod_cast Nat.lt_succ_self ⌈1 / eps⌉₊)
+  have bound : 1 / eps < (↑N : ℝ) := lt_of_le_of_lt ceilLe ceilLtN
+  have hnReal : (↑n : ℝ) ≥ (↑N : ℝ) := (by exact_mod_cast hn)
+  rewrite [sub_zero]
+  rewrite [abs_of_pos (one_div_pos.mpr nPos)]
+  rewrite [one_div_lt nPos epsPos]
+  linarith [bound, hnReal]
 ```
 
 ## Design rules
@@ -81,7 +106,7 @@ theorem OneOverNLimZero
     defines a typed local value (`let invEps : ℝ := 1 / eps`), and untyped
     `let x = expr` emits Lean `let x := expr` (which works for both local
     data values and inferred proof facts).
-- **Solver facts are explicit.** `solve by arithmetic [scaled, bound]`
+- **Solver facts are explicit.** `solve by arithmetic [bound, hnReal]`
   lists exactly the facts handed to `linarith`.
 - **An unfinished proof (`= sorry`)** generates `:= by sorry` with a TODO
   comment.
@@ -114,11 +139,11 @@ typed/proposition/plain `intro` (`intro (eps : ℝ)`, `intro (epsPos : eps > 0)`
 `intro x`), `let` (`let N := ...`, `let invEps : ℝ := ...`), `use`,
 `rewrite [...]`, `have ... := ...`, `linarith [...]`, standalone `field_simp` /
 `norm_num` / `simp`, quantifiers (`∀` / `∃`), function types (`ℕ → ℝ`),
-curried application (`SeqLim a 0`, `le_ceil (1 / eps)`), and the expression
+curried application (`SeqLim a 0`, `Nat.le_ceil (1 / eps)`), and the expression
 forms (ceil `⌈x⌉₊`, typed casts `(↑x : ℝ)`, `(by exact_mod_cast h)`, member
 access, arithmetic, comparisons). Lemma aliases, operators and solvers are
 respelled back through the inverse of the `LeanSyntax` tables
-(`le_ceil` -> `ceilBound`, `≥` -> `>=`, `linarith` -> `arithmetic`, ...).
+(`Nat.le_ceil` -> `ceilBound`, `≥` -> `>=`, `linarith` -> `arithmetic`, ...).
 For any theorem the generator emits, `proof -> lean -> proof` and
 `lean -> proof -> lean` are both the identity (covered by `LeanParserTest`
 and `TranspilerCliTest`).

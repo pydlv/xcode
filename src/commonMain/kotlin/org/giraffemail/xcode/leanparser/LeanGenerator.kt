@@ -14,7 +14,7 @@ object LeanSyntax {
     /** Friendly function name -> Lean lemma name (applied to call sites). */
     val functionAliases = mapOf(
         "mulMono" to "mul_le_mul_of_nonneg_left",
-        "ceilBound" to "le_ceil"
+        "ceilBound" to "Nat.le_ceil"
     )
 
     /** Friendly solver name -> Lean tactic name. */
@@ -73,6 +73,36 @@ class LeanGenerator : AbstractAstGenerator() {
     override fun formatFunctionName(name: String): String = name
 
     // --- Proof statements ---
+
+    override fun visitModuleNode(node: ModuleNode): String {
+        if (node.body.size <= 1) {
+            return super.visitModuleNode(node)
+        }
+        val sb = StringBuilder()
+        node.body.forEachIndexed { index, stmt ->
+            if (index > 0) {
+                val prev = node.body[index - 1]
+                val sep = if (prev is ImportNode && stmt is ImportNode) "\n" else "\n\n"
+                sb.append(sep)
+            }
+            sb.append(generateStatement(stmt))
+        }
+        return sb.toString()
+    }
+
+    override fun visitImportNode(node: ImportNode): String {
+        return "import ${node.module}"
+    }
+
+    override fun visitDefNode(node: DefNode): String {
+        val params = if (node.params.isEmpty()) {
+            ""
+        } else {
+            " " + node.params.joinToString(" ") { formatParam(it) }
+        }
+        val typePart = if (node.returnType != CanonicalTypes.Unknown) " : ${formatType(node.returnType)}" else ""
+        return "def ${node.name}$params$typePart :=\n  ${generateExpression(node.body)}"
+    }
 
     override fun visitProofNode(node: ProofNode): String {
         if (node.goal != null) {
@@ -182,6 +212,15 @@ class LeanGenerator : AbstractAstGenerator() {
         return "$symbol ${node.variable}$typePart, ${generateExpression(node.body)}"
     }
 
+    override fun visitImpliesNode(node: ImpliesNode): String {
+        val premiseStr = if (node.premise is ImpliesNode || node.premise is QuantifierNode) {
+            "(${generateExpression(node.premise)})"
+        } else {
+            generateExpression(node.premise)
+        }
+        return "$premiseStr → ${generateExpression(node.conclusion)}"
+    }
+
     override fun visitCallNode(node: CallNode): String {
         val func = node.func
         if (func is NameNode) {
@@ -190,6 +229,8 @@ class LeanGenerator : AbstractAstGenerator() {
                 when (func.id) {
                     // ceil(x) is Nat.ceil in Mathlib notation.
                     "ceil" -> return "⌈${generateExpression(singleArg)}⌉₊"
+                    // abs(x) is |x| in Mathlib notation.
+                    "abs" -> return "|${generateExpression(singleArg)}|"
                     // Explicit cast: cast(h) restates a hypothesis across types.
                     "cast" -> return "(by exact_mod_cast ${generateExpression(singleArg)})"
                     // Explicit numeric conversion: Real(n), Nat(n), Int(n).
@@ -223,7 +264,7 @@ class LeanGenerator : AbstractAstGenerator() {
         if (expression !is CallNode) return false
         val func = expression.func
         if (func !is NameNode || expression.args.size != 1) return false
-        return func.id == "ceil" || func.id == "cast" || func.id in LeanSyntax.castTargets
+        return func.id == "ceil" || func.id == "abs" || func.id == "cast" || func.id in LeanSyntax.castTargets
     }
 
     private fun generateLeanAtom(expression: ExpressionNode): String {

@@ -1,0 +1,62 @@
+<idea-plugin>
+    <id>org.giraffemail.xcode.proof</id>
+    <name>Proof Language (xcode)</name>
+    <vendor>xcode</vendor>
+    <description><![CDATA[
+        Language support for xcode's <code>.proof</code> tactic proof language:
+        <ul>
+            <li>Syntax highlighting, brace matching, and comment toggling for <code>.proof</code> files</li>
+            <li>Live Lean 4 LSP integration (<code>$/lean/plainGoal</code> and diagnostics)</li>
+            <li>End-of-line goal state annotations transpiled back into <code>.proof</code> syntax</li>
+        </ul>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType
+            name="Proof"
+            implementationClass="org.giraffemail.xcode.intellij.lang.ProofFileType"
+            fieldName="INSTANCE"
+            language="Proof"
+            extensions="proof"/>
+
+        <lang.parserDefinition
+            language="Proof"
+            implementationClass="org.giraffemail.xcode.intellij.lang.ProofParserDefinition"/>
+
+        <lang.syntaxHighlighterFactory
+            language="Proof"
+            implementationClass="org.giraffemail.xcode.intellij.lang.ProofSyntaxHighlighterFactory"/>
+
+        <colorSettingsPage
+            implementation="org.giraffemail.xcode.intellij.lang.ProofColorSettingsPage"/>
+
+        <lang.braceMatcher
+            language="Proof"
+            implementationClass="org.giraffemail.xcode.intellij.lang.ProofBraceMatcher"/>
+
+        <lang.commenter
+            language="Proof"
+            implementationClass="org.giraffemail.xcode.intellij.lang.ProofCommenter"/>
+
+        <editor.linePainter
+            implementation="org.giraffemail.xcode.intellij.editor.ProofEditorLinePainter"/>
+
+        <externalAnnotator
+            language="Proof"
+            implementationClass="org.giraffemail.xcode.intellij.editor.ProofExternalAnnotator"/>
+
+        <postStartupActivity
+            implementation="org.giraffemail.xcode.intellij.editor.ProofProjectActivity"/>
+
+        <applicationService
+            serviceImplementation="org.giraffemail.xcode.intellij.settings.ProofSettingsState"/>
+
+        <applicationConfigurable
+            parentId="tools"
+            instance="org.giraffemail.xcode.intellij.settings.ProofSettingsConfigurable"
+            id="org.giraffemail.xcode.intellij.settings.ProofSettingsConfigurable"
+            displayName="Proof Language (xcode)"/>
+    </extensions>
+</idea-plugin>

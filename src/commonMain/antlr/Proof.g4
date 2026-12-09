@@ -14,7 +14,15 @@ import CommonLexerRules; // Import common lexer rules
 // - Casts and weakenings are explicit in this syntax (e.g. Real(n),
 //   cast(hn), epsPos.le). Nothing is inserted automatically.
 
-program: proofDef EOF;
+program: importDecl* defDecl* proofDef EOF;
+
+importDecl: 'import' modulePath ';'? ;
+
+modulePath: IDENTIFIER ('.' IDENTIFIER)* ;
+
+defDecl
+    : 'def' IDENTIFIER '(' proofParamList? ')' ':' typeExpr '=' expression ';'?
+    ;
 
 // Every proof declares its initial scope (parameters) and starting goal:
 //   proof OneOverNLimZero(
@@ -86,6 +94,7 @@ arguments: expression (',' expression)*;
 
 expression
     : ('forall' | 'exists') IDENTIFIER (':' typeExpr)? ',' expression # Quantifier
+    | infixExpr 'implies' expression                                  # Implication
     | infixExpr                                                       # InfixExpression
     ;
 

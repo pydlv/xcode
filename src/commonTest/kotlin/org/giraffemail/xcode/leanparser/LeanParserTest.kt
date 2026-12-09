@@ -25,7 +25,7 @@ class LeanParserTest {
               intro (hn : n ≥ N)
               rewrite [ha]
               field_simp
-              have bound : 1 / eps < (↑N : ℝ) := le_ceil (1 / eps)
+              have bound : 1 / eps < (↑N : ℝ) := Nat.le_ceil (1 / eps)
               have scaled : eps * (↑n : ℝ) ≥ eps * (↑N : ℝ) := mul_le_mul_of_nonneg_left (by exact_mod_cast hn) epsPos.le
               linarith [scaled, bound]
         """.trimIndent()
@@ -126,7 +126,7 @@ class LeanParserTest {
             """
             theorem Proof : True := by
               have fact : x > 0 := by sorry -- TODO: no proof supplied in source
-              have bound := le_ceil (1 / eps)
+              have bound := Nat.le_ceil (1 / eps)
             """.trimIndent()
         )
         assertEquals("Proof", proof.name)
@@ -165,7 +165,7 @@ class LeanParserTest {
               intro (z : ℤ)
               intro (g : Group)
               let invEps : ℝ := 1 / eps
-              let bound := le_ceil (1 / eps)
+              let bound := Nat.le_ceil (1 / eps)
               use (a + b) * (c - (d - e))
               have h1 : 1 / (eps * n) ≤ (↑(n + 1) : ℝ) := by sorry -- TODO: no proof supplied in source
               have h2 : (↑k : ℕ) = (↑m : ℤ) := f (a * (b / c))

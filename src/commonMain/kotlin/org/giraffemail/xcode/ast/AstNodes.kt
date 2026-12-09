@@ -138,6 +138,21 @@ data class ProofParam(
     val proposition: ExpressionNode? = null
 )
 
+// Top-level module import in a proof file:
+//   `import Mathlib`  (Lean: `import Mathlib`)
+data class ImportNode(
+    val module: String
+) : StatementNode
+
+// Top-level definition in a proof file:
+//   `def SeqLim(a: (Nat) => Real, L: Real): Prop = ...`
+data class DefNode(
+    val name: String,
+    val params: List<ProofParam> = emptyList(),
+    val returnType: TypeInfo = CanonicalTypes.Unknown,
+    val body: ExpressionNode
+) : StatementNode
+
 // A whole named proof with typed initial scope (params) and initial goal:
 //   `proof OneOverNLimZero(a: (Nat) => Real, ha: Proof[...]): Proof[SeqLim(a, 0)] { ... }`
 data class ProofNode(
@@ -201,6 +216,13 @@ data class QuantifierNode(
     val variable: String,
     val varType: TypeInfo = CanonicalTypes.Unknown,
     val body: ExpressionNode
+) : ExpressionNode
+
+// Logical implication expression:
+//   `eps > 0 implies ...`  (Lean: `eps > 0 → ...`)
+data class ImpliesNode(
+    val premise: ExpressionNode,
+    val conclusion: ExpressionNode
 ) : ExpressionNode
 
 data class CallNode(

@@ -3,8 +3,12 @@ package org.giraffemail.xcode.leanparser
 import org.giraffemail.xcode.ast.*
 import org.giraffemail.xcode.generated.LeanLexer
 import org.giraffemail.xcode.generated.LeanParser as AntlrLeanParser
+import org.antlr.v4.kotlinruntime.BaseErrorListener
 import org.antlr.v4.kotlinruntime.CharStream
+import org.antlr.v4.kotlinruntime.CharStreams
 import org.antlr.v4.kotlinruntime.CommonTokenStream
+import org.antlr.v4.kotlinruntime.RecognitionException
+import org.antlr.v4.kotlinruntime.Recognizer
 import org.antlr.v4.kotlinruntime.tree.ParseTreeVisitor
 import org.giraffemail.xcode.generated.LeanBaseVisitor
 import org.giraffemail.xcode.parserbase.AbstractAntlrParser
@@ -60,6 +64,59 @@ object LeanParser : AbstractAntlrParser<LeanLexer, AntlrLeanParser, AntlrLeanPar
         recoveredProofName = headerNamePattern.find(code)?.groupValues?.get(1) ?: "Proof"
         return code
     }
+
+    /**
+     * Parses a standalone Lean expression (such as the target after `⊢` in
+     * Lean's `$/lean/plainGoal` response) into the shared [ExpressionNode] AST.
+     *
+     * Returns `null` without throwing if the expression uses Lean syntax
+     * outside our supported subset.
+     */
+    fun parseExpression(code: String): ExpressionNode? {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) return null
+        var hadError = false
+        val errorListener = object : BaseErrorListener() {
+            override fun syntaxError(
+                recognizer: Recognizer<*, *>,
+                offendingSymbol: Any?,
+                line: Int,
+                charPositionInLine: Int,
+                msg: String,
+                e: RecognitionException?
+            ) {
+                hadError = true
+            }
+        }
+        return try {
+            val lexer = LeanLexer(CharStreams.fromString(trimmed)).apply {
+                removeErrorListeners()
+                addErrorListener(errorListener)
+            }
+            val tokens = CommonTokenStream(lexer)
+            val parser = AntlrLeanParser(tokens).apply {
+                removeErrorListeners()
+                addErrorListener(errorListener)
+            }
+            val tree = parser.expressionOnly()
+            if (hadError) return null
+            val expr = LeanAstBuilder("Goal").visit(tree.expression()) as? ExpressionNode ?: return null
+            if (containsUnknown(expr)) null else expr
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun containsUnknown(node: ExpressionNode): Boolean = when (node) {
+        is UnknownNode -> true
+        is QuantifierNode -> containsUnknown(node.body)
+        is ImpliesNode -> containsUnknown(node.premise) || containsUnknown(node.conclusion)
+        is CallNode -> containsUnknown(node.func) || node.args.any(::containsUnknown)
+        is MemberExpressionNode -> containsUnknown(node.obj) || containsUnknown(node.property)
+        is BinaryOpNode -> containsUnknown(node.left) || containsUnknown(node.right)
+        is CompareNode -> containsUnknown(node.left) || containsUnknown(node.right)
+        else -> false
+    }
 }
 
 // Visitor to convert a parsed Lean tactic block into the shared proof AST.
@@ -85,9 +142,30 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
     }
 
     override fun visitTheoremProgram(ctx: AntlrLeanParser.TheoremProgramContext): AstNode {
+        val statements = mutableListOf<StatementNode>()
+        ctx.importDecl().forEach { imp ->
+            (visit(imp) as? StatementNode)?.let { statements.add(it) }
+        }
+        ctx.defDecl().forEach { def ->
+            (visit(def) as? StatementNode)?.let { statements.add(it) }
+        }
         val proof = visit(ctx.theoremDef()) as? ProofNode
             ?: UnknownNode("Invalid theorem definition")
-        return ModuleNode(listOf(proof))
+        statements.add(proof)
+        return ModuleNode(statements)
+    }
+
+    override fun visitImportDecl(ctx: AntlrLeanParser.ImportDeclContext): AstNode {
+        return ImportNode(module = ctx.modulePath()?.text ?: "")
+    }
+
+    override fun visitDefDecl(ctx: AntlrLeanParser.DefDeclContext): AstNode {
+        val name = ctx.IDENTIFIER()?.text ?: ""
+        val params = ctx.theoremParam().map { buildTheoremParam(it) }
+        val returnType = ctx.typeExpr()?.let { resolveTypeExpr(it) } ?: CanonicalTypes.Unknown
+        val body = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid body in def declaration")
+        return DefNode(name = name, params = params, returnType = returnType, body = body)
     }
 
     override fun visitTacticProgram(ctx: AntlrLeanParser.TacticProgramContext): AstNode {
@@ -299,6 +377,44 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
 
     // --- Expressions ---
 
+    override fun visitParenQuantifier(ctx: AntlrLeanParser.ParenQuantifierContext): AstNode {
+        val rawQuant = ctx.getChild(0)?.text ?: "∀"
+        val quantifier = if (rawQuant == "∃") "exists" else "forall"
+        val body = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid body in quantifier")
+        val binders = ctx.quantifierBinder().flatMap { binder ->
+            val typeInfo = resolveTypeExpr(binder.typeExpr())
+            binder.IDENTIFIER().map { id -> id.text to typeInfo }
+        }
+        return binders.foldRight(body) { (variable, varType), acc ->
+            QuantifierNode(
+                quantifier = quantifier,
+                variable = variable,
+                varType = varType,
+                body = acc
+            )
+        }
+    }
+
+    override fun visitBoundedQuantifier(ctx: AntlrLeanParser.BoundedQuantifierContext): AstNode {
+        val rawQuant = ctx.getChild(0)?.text ?: "∀"
+        val quantifier = if (rawQuant == "∃") "exists" else "forall"
+        val variable = ctx.IDENTIFIER()?.text ?: ""
+        val rawOp = ctx.getChild(2)?.text ?: "≥"
+        val surfaceOp = reverseOperators[rawOp] ?: rawOp
+        val bound = visit(ctx.infixExpr()) as? ExpressionNode
+            ?: UnknownNode("Invalid bound in quantifier")
+        val body = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid body in quantifier")
+        val comparison = CompareNode(NameNode(variable, Load), surfaceOp, bound)
+        return QuantifierNode(
+            quantifier = quantifier,
+            variable = variable,
+            varType = CanonicalTypes.Unknown,
+            body = ImpliesNode(premise = comparison, conclusion = body)
+        )
+    }
+
     override fun visitQuantifier(ctx: AntlrLeanParser.QuantifierContext): AstNode {
         val rawQuant = ctx.getChild(0)?.text ?: "∀"
         val quantifier = if (rawQuant == "∃") "exists" else "forall"
@@ -312,6 +428,14 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
             varType = varType,
             body = body
         )
+    }
+
+    override fun visitImplication(ctx: AntlrLeanParser.ImplicationContext): AstNode {
+        val premise = visit(ctx.infixExpr()) as? ExpressionNode
+            ?: UnknownNode("Invalid premise in Lean implication")
+        val conclusion = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid conclusion in Lean implication")
+        return ImpliesNode(premise = premise, conclusion = conclusion)
     }
 
     override fun visitInfixExpression(ctx: AntlrLeanParser.InfixExpressionContext): AstNode {
@@ -329,15 +453,23 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
         }
         var func = visit(atoms[0]) as? ExpressionNode
             ?: UnknownNode("Invalid function in application")
-        // Respelling: le_ceil -> ceilBound, mul_le_mul_of_nonneg_left -> mulMono, ...
-        if (func is NameNode) {
-            val surfaceName = reverseFunctionAliases[func.id]
-            if (surfaceName != null) {
-                func = NameNode(id = surfaceName, ctx = func.ctx, typeInfo = func.typeInfo)
-            }
+        // Respelling: Nat.le_ceil -> ceilBound, mul_le_mul_of_nonneg_left -> mulMono, ...
+        val surfaceName = qualifiedName(func)?.let { reverseFunctionAliases[it] }
+        if (surfaceName != null) {
+            func = NameNode(id = surfaceName, ctx = Load, typeInfo = (func as? NameNode)?.typeInfo ?: CanonicalTypes.Unknown)
         }
         val args = atoms.drop(1).mapNotNull { visit(it) as? ExpressionNode }
         return CallNode(func = func, args = args)
+    }
+
+    private fun qualifiedName(expr: ExpressionNode): String? = when (expr) {
+        is NameNode -> expr.id
+        is MemberExpressionNode -> {
+            val prefix = qualifiedName(expr.obj) ?: return null
+            val prop = (expr.property as? NameNode)?.id ?: return null
+            "$prefix.$prop"
+        }
+        else -> null
     }
 
     override fun visitMemberAccess(ctx: AntlrLeanParser.MemberAccessContext): AstNode {
@@ -365,6 +497,18 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
         val inner = visit(ctx.expression()) as? ExpressionNode
             ?: UnknownNode("Invalid expression in ceil")
         return CallNode(func = NameNode(id = "ceil", ctx = Load), args = listOf(inner))
+    }
+
+    override fun visitAbs(ctx: AntlrLeanParser.AbsContext): AstNode {
+        val inner = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in abs")
+        return CallNode(func = NameNode(id = "abs", ctx = Load), args = listOf(inner))
+    }
+
+    override fun visitBareCast(ctx: AntlrLeanParser.BareCastContext): AstNode {
+        val inner = visit(ctx.atomExpr()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in bare cast")
+        return CallNode(func = NameNode(id = "cast", ctx = Load), args = listOf(inner))
     }
 
     override fun visitCast(ctx: AntlrLeanParser.CastContext): AstNode {
