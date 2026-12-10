@@ -152,6 +152,7 @@ object ParserUtils {
                 is AssertNode -> {
                     node.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
                     node.proof?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    node.tacticBody?.forEach { assignments.addAll(collectAssignmentNodes(it)) }
                 }
                 is GoalTransformNode -> {
                     node.args.forEach { assignments.addAll(collectAssignmentNodes(it)) }
@@ -165,6 +166,10 @@ object ParserUtils {
                 is ImpliesNode -> {
                     assignments.addAll(collectAssignmentNodes(node.premise))
                     assignments.addAll(collectAssignmentNodes(node.conclusion))
+                }
+                is CastNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.expression))
+                    node.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
                 }
                 is BinaryOpNode -> {
                     assignments.addAll(collectAssignmentNodes(node.left))
@@ -440,7 +445,8 @@ object ParserUtils {
                 is AssertNode -> {
                     node.copy(
                         proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode },
-                        proof = node.proof?.let { injectIntoNode(it) as ExpressionNode }
+                        proof = node.proof?.let { injectIntoNode(it) as ExpressionNode },
+                        tacticBody = node.tacticBody?.map { stmt -> injectIntoNode(stmt) as StatementNode }
                     )
                 }
                 is GoalTransformNode -> {
@@ -449,6 +455,12 @@ object ParserUtils {
                 is SolveNode -> node
                 is QuantifierNode -> {
                     node.copy(body = injectIntoNode(node.body) as ExpressionNode)
+                }
+                is CastNode -> {
+                    node.copy(
+                        expression = injectIntoNode(node.expression) as ExpressionNode,
+                        proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode }
+                    )
                 }
                 else -> node
             }

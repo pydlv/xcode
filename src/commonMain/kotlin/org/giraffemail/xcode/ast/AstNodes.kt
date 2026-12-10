@@ -182,16 +182,19 @@ data class WitnessNode(
 ) : StatementNode
 
 // Assert a named intermediate fact, with an optional proposition (when
-// omitted, Lean infers the type from the proof term) and optional proof term.
+// omitted, Lean infers the type from the proof term), optional proof term,
+// or optional tactic block (`let h: Proof[P] = { ... }`).
 // Surface examples:
 //   `let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)`
+//   `let xPos: Proof[x > 0] = { solve by arithmetic [h1, h2] }`
 //   `let fact = sorry`
 // Casts and weakenings (e.g. `.le`) are written explicitly in the source;
 // no generator inserts them automatically.
 data class AssertNode(
     val name: String,
     val proposition: ExpressionNode? = null,
-    val proof: ExpressionNode? = null
+    val proof: ExpressionNode? = null,
+    val tacticBody: List<StatementNode>? = null
 ) : StatementNode
 
 // Apply a named transformation to the current goal.
@@ -225,6 +228,15 @@ data class QuantifierNode(
 data class ImpliesNode(
     val premise: ExpressionNode,
     val conclusion: ExpressionNode
+) : ExpressionNode
+
+// Explicit cast expression:
+//   `hn as Proof[Real(n) >= Real(N)]` -> Lean: `((by exact_mod_cast hn) : (↑n : ℝ) ≥ (↑N : ℝ))`
+//   `n as Real`                       -> Lean: `(↑n : ℝ)`
+data class CastNode(
+    val expression: ExpressionNode,
+    val targetType: TypeInfo = CanonicalTypes.Unknown,
+    val proposition: ExpressionNode? = null
 ) : ExpressionNode
 
 data class CallNode(

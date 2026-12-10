@@ -22,6 +22,7 @@ class ProofSettingsState : PersistentStateComponent<ProofSettingsState> {
     var lakeWorkspacePath: String = ""
     var useCoreLeanPreamble: Boolean = true
     var showGoalAnnotations: Boolean = true
+    var showInlayTypeHints: Boolean = true
 
     override fun getState(): ProofSettingsState = this
 
@@ -30,6 +31,7 @@ class ProofSettingsState : PersistentStateComponent<ProofSettingsState> {
         this.lakeWorkspacePath = state.lakeWorkspacePath
         this.useCoreLeanPreamble = state.useCoreLeanPreamble
         this.showGoalAnnotations = state.showGoalAnnotations
+        this.showInlayTypeHints = state.showInlayTypeHints
     }
 
     companion object {
@@ -43,6 +45,7 @@ class ProofSettingsConfigurable : Configurable {
     private var lakeWorkspaceField: JBTextField? = null
     private var preambleCheckBox: JBCheckBox? = null
     private var annotationsCheckBox: JBCheckBox? = null
+    private var inlayHintsCheckBox: JBCheckBox? = null
     private var detectedLabel: JBLabel? = null
     private var panel: JPanel? = null
 
@@ -55,12 +58,14 @@ class ProofSettingsConfigurable : Configurable {
         workspaceField.emptyText.text = "Optional: folder with lakefile.toml / lakefile.lean (for import Mathlib)"
         val preambleBox = JBCheckBox("Prepend core Lean 4 compatibility preamble (ℕ/ℤ aliases) for files without imports")
         val annotationsBox = JBCheckBox("Show end-of-line goal state annotations")
+        val inlayHintsBox = JBCheckBox("Show inline type hints for implicit take/let bindings")
         val detected = JBLabel()
 
         leanPathField = pathField
         lakeWorkspaceField = workspaceField
         preambleCheckBox = preambleBox
         annotationsCheckBox = annotationsBox
+        inlayHintsCheckBox = inlayHintsBox
         detectedLabel = detected
 
         reset()
@@ -70,6 +75,7 @@ class ProofSettingsConfigurable : Configurable {
             .addLabeledComponent(JBLabel("Lake workspace directory:"), workspaceField, 1, false)
             .addComponent(preambleBox, 1)
             .addComponent(annotationsBox, 1)
+            .addComponent(inlayHintsBox, 1)
             .addLabeledComponent(JBLabel("Detected toolchain:"), detected, 4, false)
             .addComponentFillVertically(JPanel(), 0)
             .panel
@@ -82,7 +88,8 @@ class ProofSettingsConfigurable : Configurable {
         return (leanPathField?.text?.trim() ?: "") != state.leanExecutablePath ||
             (lakeWorkspaceField?.text?.trim() ?: "") != state.lakeWorkspacePath ||
             (preambleCheckBox?.isSelected ?: true) != state.useCoreLeanPreamble ||
-            (annotationsCheckBox?.isSelected ?: true) != state.showGoalAnnotations
+            (annotationsCheckBox?.isSelected ?: true) != state.showGoalAnnotations ||
+            (inlayHintsCheckBox?.isSelected ?: true) != state.showInlayTypeHints
     }
 
     override fun apply() {
@@ -91,6 +98,7 @@ class ProofSettingsConfigurable : Configurable {
         state.lakeWorkspacePath = lakeWorkspaceField?.text?.trim() ?: ""
         state.useCoreLeanPreamble = preambleCheckBox?.isSelected ?: true
         state.showGoalAnnotations = annotationsCheckBox?.isSelected ?: true
+        state.showInlayTypeHints = inlayHintsCheckBox?.isSelected ?: true
         refreshDetectedLabel()
 
         // Re-analyze any currently open `.proof` files with the updated toolchain settings
@@ -117,6 +125,7 @@ class ProofSettingsConfigurable : Configurable {
         lakeWorkspaceField?.text = state.lakeWorkspacePath
         preambleCheckBox?.isSelected = state.useCoreLeanPreamble
         annotationsCheckBox?.isSelected = state.showGoalAnnotations
+        inlayHintsCheckBox?.isSelected = state.showInlayTypeHints
         refreshDetectedLabel()
     }
 

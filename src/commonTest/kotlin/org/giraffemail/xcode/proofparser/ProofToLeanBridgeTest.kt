@@ -430,4 +430,185 @@ class ProofToLeanBridgeTest {
         assertTrue(formatted.contains("⊢ forall (n: Nat) { IsEven(f(n)) }"))
         assertTrue(formatted.contains("Tip: `goal.rewrite(...)` cannot reach inside a `forall`/`exists`/`where` block"))
     }
+
+    @Test
+    fun `proof cast with as Proof brackets round-trips losslessly between Proof and Lean`() {
+        val proof = """
+            import Mathlib.Algebra.Order.Archimedean.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            proof Exercise08(): Proof[forall (x: Real) { exists (N: Nat) { forall (n: Nat) where (n >= N) { Real(n) >= x } } }] {
+                take allX
+                take N = ceil(allX)
+                take all_n
+                take all_n_gt_N
+                let fact1 = all_n_gt_N as Proof[Real(all_n) >= Real(N)]
+                let fact2 = ceilBound(allX)
+                solve by arithmetic [fact1, fact2]
+            }
+        """.trimIndent()
+
+        val ast = ProofParser.parseWithNativeMetadata(proof, emptyList())
+        val lean = LeanGenerator().generateWithNativeMetadata(ast).code
+        val expectedLean = """
+            import Mathlib.Algebra.Order.Archimedean.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            theorem Exercise08 : ∀ x : ℝ, ∃ N : ℕ, ∀ n : ℕ, n ≥ N → (↑n : ℝ) ≥ x := by
+              intro allX
+              let N := ⌈allX⌉₊
+              use ⌈allX⌉₊
+              intro all_n
+              intro all_n_gt_N
+              let fact1 := ((by exact_mod_cast all_n_gt_N) : (↑all_n : ℝ) ≥ (↑N : ℝ))
+              let fact2 := Nat.le_ceil allX
+              linarith [fact1, fact2]
+        """.trimIndent()
+        assertEquals(expectedLean, lean)
+
+        val reparsed = LeanParser.parseWithNativeMetadata(lean, emptyList())
+        val roundTripped = ProofGenerator().generateWithNativeMetadata(reparsed).code
+        assertEquals(proof, roundTripped)
+    }
+
+    @Test
+    fun `value cast with as Type transpiles to Lean numeric cast`() {
+        val proof = """
+            import Mathlib.Basic.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            proof CastDemo(
+                n: Nat,
+                x: Real,
+                h: Proof[n as Real >= x]
+            ): Proof[n as Real >= x] {
+                let hCopy = h as Proof[n as Real >= x]
+                solve by arithmetic [hCopy]
+            }
+        """.trimIndent()
+
+        val ast = ProofParser.parseWithNativeMetadata(proof, emptyList())
+        val lean = LeanGenerator().generateWithNativeMetadata(ast).code
+        val expectedLean = """
+            import Mathlib.Basic.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            theorem CastDemo
+                (n : ℕ)
+                (x : ℝ)
+                (h : (↑n : ℝ) ≥ x) :
+                (↑n : ℝ) ≥ x := by
+              let hCopy := ((by exact_mod_cast h) : (↑n : ℝ) ≥ x)
+              linarith [hCopy]
+        """.trimIndent()
+        assertEquals(expectedLean, lean)
+
+        // Proof -> AST -> Proof preserves `as Real` and `as Proof[...]`
+        val regenerated = ProofGenerator().generateWithNativeMetadata(ast).code
+        assertEquals(proof, regenerated)
+    }
+
+    @Test
+    fun `tactic block let assertion transpiles to Lean have by block and round-trips losslessly`() {
+        val proof = """
+            import Mathlib.Algebra.Order.Archimedean.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            proof Exercise09(): Proof[forall (eps: Real) where (eps > 0) { forall (x: Real) where (x > 1 / eps) { x > 0 } }] {
+                take all_eps
+                take all_eps_pos
+                take all_x
+                take all_x_cond
+                let all_x_pos: Proof[all_x > 0] = {
+                    let inv_pos = one_div_pos.mpr(all_eps_pos)
+                    solve by arithmetic [inv_pos, all_x_cond]
+                }
+                solve by arithmetic [all_x_pos]
+            }
+        """.trimIndent()
+
+        val ast = ProofParser.parseWithNativeMetadata(proof, emptyList())
+        val lean = LeanGenerator().generateWithNativeMetadata(ast).code
+        val expectedLean = """
+            import Mathlib.Algebra.Order.Archimedean.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            theorem Exercise09 : ∀ eps : ℝ, eps > 0 → ∀ x : ℝ, x > 1 / eps → x > 0 := by
+              intro all_eps
+              intro all_eps_pos
+              intro all_x
+              intro all_x_cond
+              have all_x_pos : all_x > 0 := by {
+                let inv_pos := one_div_pos.mpr all_eps_pos
+                linarith [inv_pos, all_x_cond]
+              }
+              linarith [all_x_pos]
+        """.trimIndent()
+        assertEquals(expectedLean, lean)
+
+        // Lean -> Proof round-trip preserves the tactic-block let cleanly
+        val reparsed = LeanParser.parseWithNativeMetadata(lean, emptyList())
+        val roundTripped = ProofGenerator().generateWithNativeMetadata(reparsed).code
+        assertEquals(proof, roundTripped)
+
+        // Bridge line mappings map the block header, inner tactics, and closing brace individually
+        val mapped = ProofToLeanBridge.transpile(proof)
+        assertEquals(expectedLean, mapped.leanCode)
+        val blockOpenLine = proof.lines().indexOfFirst { it.contains("let all_x_pos:") }
+        val innerLetLine = proof.lines().indexOfFirst { it.contains("let inv_pos =") }
+        val innerSolveLine = proof.lines().indexOfFirst { it.contains("solve by arithmetic [inv_pos") }
+        val outerSolveLine = proof.lines().indexOfFirst { it.contains("solve by arithmetic [all_x_pos]") }
+
+        val mappedProofLines = mapped.lineMappings.map { it.proofLine }
+        assertTrue(blockOpenLine in mappedProofLines)
+        assertTrue(innerLetLine in mappedProofLines)
+        assertTrue(innerSolveLine in mappedProofLines)
+        assertTrue(outerSolveLine in mappedProofLines)
+    }
+
+    @Test
+    fun `implicit bindings record exact offsets and extract inferred type hints from Lean goal contexts`() {
+        val proof = """
+            proof Exercise10(): Proof[forall (x: Real) where (x > 0) { x == x }] {
+                take all_x;
+                take all_x_pos;
+                take explicit_y: Real;
+                let fact = ceilBound(all_x);
+                let explicitCast = all_x_pos as Proof[all_x > 0];
+                solve by arithmetic;
+            }
+        """.trimIndent()
+
+        val mapped = ProofToLeanBridge.transpile(proof)
+        val bindingNames = mapped.implicitBindings.map { it.name }
+        // Only untyped `take all_x`, `take all_x_pos`, and non-cast `let fact` are collected
+        assertEquals(listOf("all_x", "all_x_pos", "fact"), bindingNames)
+
+        // Every insertOffset lands immediately after the binding identifier (before `;` or ` =`)
+        for (site in mapped.implicitBindings) {
+            val extracted = proof.substring(site.insertOffset - site.name.length, site.insertOffset)
+            assertEquals(site.name, extracted)
+        }
+
+        // Extract `.proof` type hints from Lean's `$/lean/plainGoal` local contexts
+        val goalAfterAllX = listOf("all_x : ℝ\n⊢ all_x > 0 → all_x = all_x")
+        assertEquals(": Real", ProofGoalFormatter.extractBindingTypeHint(goalAfterAllX, "all_x"))
+
+        val goalAfterAllXPos = listOf("all_x : ℝ\nall_x_pos : all_x > 0\n⊢ all_x = all_x")
+        assertEquals(": Proof[all_x > 0]", ProofGoalFormatter.extractBindingTypeHint(goalAfterAllXPos, "all_x_pos"))
+
+        val goalWithLetAndGrouped = listOf(
+            "a b : ℕ\nN : ℕ := ⌈all_x⌉₊\nfact : all_x ≤ ↑⌈all_x⌉₊ := Nat.le_ceil all_x\n⊢ True"
+        )
+        assertEquals(": Nat", ProofGoalFormatter.extractBindingTypeHint(goalWithLetAndGrouped, "b"))
+        assertEquals(": Nat", ProofGoalFormatter.extractBindingTypeHint(goalWithLetAndGrouped, "N"))
+        assertEquals(
+            ": Proof[all_x <= cast(ceil(all_x))]",
+            ProofGoalFormatter.extractBindingTypeHint(goalWithLetAndGrouped, "fact")
+        )
+
+        // Skip unresolved Lean metavariables
+        val goalWithMeta = listOf("h : ?m.42\n⊢ True")
+        assertNull(ProofGoalFormatter.extractBindingTypeHint(goalWithMeta, "h"))
+    }
 }

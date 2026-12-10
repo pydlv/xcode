@@ -43,9 +43,20 @@ data class LeanPosition(
 )
 
 /**
+ * An implicit-typed binding in a `.proof` file (e.g. `take x`, `take N = ...`,
+ * `let fact = ...`) where the IDE can render an inline inferred type hint
+ * (such as `: Real` or `: Proof[x > 0]`) directly after the identifier.
+ */
+data class ImplicitBindingSite(
+    val name: String,
+    val proofLine: Int,
+    val insertOffset: Int
+)
+
+/**
  * Result of transpiling a `.proof` file into Lean 4 along with line mappings
  * for LSP goal queries (`$/lean/plainGoal`), hover queries (`textDocument/hover`),
- * and diagnostic reverse-mapping.
+ * inline inferred type hints, and diagnostic reverse-mapping.
  */
 data class MappedLeanResult(
     val leanCode: String,
@@ -54,7 +65,8 @@ data class MappedLeanResult(
     val preambleLineCount: Int,
     val extraDiagnosticMappings: List<Pair<IntRange, Int>> = emptyList(),
     val headerStartProofLine: Int = headerProofLine,
-    val extraProofRanges: List<Pair<IntRange, IntRange>> = emptyList()
+    val extraProofRanges: List<Pair<IntRange, IntRange>> = emptyList(),
+    val implicitBindings: List<ImplicitBindingSite> = emptyList()
 ) {
     /**
      * Maps a 0-indexed line in the generated Lean document back to the closest
@@ -232,15 +244,11 @@ object ProofToLeanBridge {
             ?.symbol?.line?.minus(1)
             ?: headerStartProofLine
 
-        val statementProofLines = proofDefCtx.proofStatement().map { stmtCtx ->
-            val endLine = stmtCtx.stop?.line ?: stmtCtx.start?.line ?: (openBraceLine + 1)
-            (endLine - 1).coerceAtLeast(0)
-        }
-
         val leanGenerator = LeanGenerator()
         val leanLines = mutableListOf<String>()
         val diagnosticLineMap = mutableListOf<Pair<IntRange, Int>>()
         val extraProofRanges = mutableListOf<Pair<IntRange, IntRange>>()
+        val implicitBindings = mutableListOf<ImplicitBindingSite>()
 
         // 1. Imports must always appear at the very top of a Lean 4 file.
         if (importDecls.isNotEmpty()) {
@@ -289,22 +297,138 @@ object ProofToLeanBridge {
             )
         )
 
-        proofNode.body.forEachIndexed { index, stmt ->
-            val proofLine = statementProofLines.getOrElse(index) { openBraceLine + index + 1 }
-            val stmtLeanLines = leanGenerator.generateWithNativeMetadata(stmt).code.lines().map { "  $it" }
-            val leanStart = leanLines.size
-            leanLines.addAll(stmtLeanLines)
-            val leanEnd = leanLines.size - 1
-            mappings.add(
-                ProofLineMapping(
-                    proofLine = proofLine,
-                    leanStartLine = leanStart,
-                    leanEndLine = leanEnd,
-                    leanEndColumn = leanLines[leanEnd].length,
-                    isHeader = false
+        fun collectImplicitBinding(
+            stmtCtx: AntlrProofParser.ProofStatementContext,
+            stmt: org.giraffemail.xcode.ast.StatementNode,
+            proofLine: Int
+        ) {
+            val takeCtx = stmtCtx.takeStatement()
+            if (takeCtx is AntlrProofParser.PlainTakeIntroContext) {
+                val idToken = takeCtx.IDENTIFIER()?.symbol ?: return
+                implicitBindings.add(
+                    ImplicitBindingSite(
+                        name = idToken.text ?: return,
+                        proofLine = proofLine,
+                        insertOffset = idToken.stopIndex + 1
+                    )
                 )
-            )
+                return
+            }
+            if (takeCtx is AntlrProofParser.TakeWitnessContext) {
+                val idToken = takeCtx.IDENTIFIER()?.symbol ?: return
+                val name = idToken.text ?: return
+                if (name != "_") {
+                    implicitBindings.add(
+                        ImplicitBindingSite(
+                            name = name,
+                            proofLine = proofLine,
+                            insertOffset = idToken.stopIndex + 1
+                        )
+                    )
+                }
+                return
+            }
+            val letCtx = stmtCtx.letStatement()
+            if (letCtx is AntlrProofParser.InferredLetAssignContext) {
+                // Skip when RHS is an explicit `... as Proof[...]` / `... as Type` cast
+                // since the target type is already visible on the same line.
+                if (stmt is org.giraffemail.xcode.ast.AssignNode && stmt.value is org.giraffemail.xcode.ast.CastNode) {
+                    return
+                }
+                val idToken = letCtx.IDENTIFIER()?.symbol ?: return
+                implicitBindings.add(
+                    ImplicitBindingSite(
+                        name = idToken.text ?: return,
+                        proofLine = proofLine,
+                        insertOffset = idToken.stopIndex + 1
+                    )
+                )
+            }
         }
+
+        fun emitStatements(
+            stmtCtxs: List<AntlrProofParser.ProofStatementContext>,
+            stmts: List<org.giraffemail.xcode.ast.StatementNode>,
+            indent: String,
+            fallbackStartLine: Int
+        ) {
+            stmts.forEachIndexed { index, stmt ->
+                val stmtCtx = stmtCtxs.getOrNull(index)
+                val blockCtx = stmtCtx?.letStatement() as? AntlrProofParser.ProofLetBlockAssertContext
+                if (blockCtx != null && stmt is org.giraffemail.xcode.ast.AssertNode && stmt.tacticBody != null) {
+                    val blockStartProofLine = ((0 until blockCtx.childCount)
+                        .mapNotNull { blockCtx.getChild(it) as? TerminalNode }
+                        .firstOrNull { it.text == "{" }
+                        ?.symbol?.line?.minus(1)
+                        ?: blockCtx.start?.line?.minus(1)
+                        ?: (fallbackStartLine + index)).coerceAtLeast(0)
+                    val blockEndProofLine = ((blockCtx.stop?.line ?: blockCtx.start?.line ?: (blockStartProofLine + 1)) - 1)
+                        .coerceAtLeast(blockStartProofLine)
+
+                    val headerLeanLine = leanGenerator.generateWithNativeMetadata(
+                        stmt.copy(tacticBody = emptyList())
+                    ).code.lines().first()
+                    val openLeanLineIdx = leanLines.size
+                    leanLines.add("$indent$headerLeanLine")
+                    if (blockStartProofLine != blockEndProofLine) {
+                        mappings.add(
+                            ProofLineMapping(
+                                proofLine = blockStartProofLine,
+                                leanStartLine = openLeanLineIdx,
+                                leanEndLine = openLeanLineIdx,
+                                leanEndColumn = leanLines[openLeanLineIdx].length,
+                                isHeader = false
+                            )
+                        )
+                    }
+
+                    emitStatements(
+                        stmtCtxs = blockCtx.proofStatement(),
+                        stmts = stmt.tacticBody,
+                        indent = "$indent  ",
+                        fallbackStartLine = blockStartProofLine + 1
+                    )
+
+                    val closeLeanLineIdx = leanLines.size
+                    leanLines.add("$indent}")
+                    mappings.add(
+                        ProofLineMapping(
+                            proofLine = blockEndProofLine,
+                            leanStartLine = if (blockStartProofLine == blockEndProofLine) openLeanLineIdx else closeLeanLineIdx,
+                            leanEndLine = closeLeanLineIdx,
+                            leanEndColumn = leanLines[closeLeanLineIdx].length,
+                            isHeader = false
+                        )
+                    )
+                } else {
+                    val proofLine = ((stmtCtx?.stop?.line ?: stmtCtx?.start?.line)?.minus(1)
+                        ?: (fallbackStartLine + index)).coerceAtLeast(0)
+                    if (stmtCtx != null) {
+                        collectImplicitBinding(stmtCtx, stmt, proofLine)
+                    }
+                    val stmtLeanLines = leanGenerator.generateWithNativeMetadata(stmt).code.lines().map { "$indent$it" }
+                    val leanStart = leanLines.size
+                    leanLines.addAll(stmtLeanLines)
+                    val leanEnd = leanLines.size - 1
+                    mappings.add(
+                        ProofLineMapping(
+                            proofLine = proofLine,
+                            leanStartLine = leanStart,
+                            leanEndLine = leanEnd,
+                            leanEndColumn = leanLines[leanEnd].length,
+                            isHeader = false
+                        )
+                    )
+                }
+            }
+        }
+
+        emitStatements(
+            stmtCtxs = proofDefCtx.proofStatement(),
+            stmts = proofNode.body,
+            indent = "  ",
+            fallbackStartLine = openBraceLine + 1
+        )
 
         return MappedLeanResult(
             leanCode = leanLines.joinToString("\n"),
@@ -313,7 +437,8 @@ object ProofToLeanBridge {
             preambleLineCount = preambleLines.size,
             extraDiagnosticMappings = diagnosticLineMap,
             headerStartProofLine = headerStartProofLine,
-            extraProofRanges = extraProofRanges
+            extraProofRanges = extraProofRanges,
+            implicitBindings = implicitBindings
         )
     }
 
@@ -431,6 +556,104 @@ object ProofGoalFormatter {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .joinToString(" ")
+    }
+
+    private val contextEntryRegex = Regex("""^([A-Za-z_][A-Za-z0-9_✝']*(?:\s+[A-Za-z_][A-Za-z0-9_✝']*)*)\s*:(?!=)\s*(.*)$""")
+
+    /**
+     * Extracts the inferred `.proof` type annotation (e.g. `: Real`, `: Nat`,
+     * `: Proof[all_x > 0]`) for [bindingName] from Lean's `$/lean/plainGoal`
+     * local context above `⊢`, or `null` if unavailable.
+     */
+    fun extractBindingTypeHint(rawGoals: List<String>, bindingName: String): String? {
+        val singleGoal = rawGoals.firstOrNull() ?: return null
+        val turnstileIdx = singleGoal.indexOf('⊢')
+        val contextSection = if (turnstileIdx >= 0) {
+            singleGoal.substring(0, turnstileIdx)
+        } else {
+            return null
+        }
+
+        // Group multi-line Lean context entries (continuation lines start with whitespace).
+        val entries = mutableListOf<String>()
+        for (line in contextSection.lines()) {
+            if (line.isBlank()) continue
+            if ((line[0] == ' ' || line[0] == '\t') && entries.isNotEmpty()) {
+                entries[entries.lastIndex] = entries.last() + " " + line.trim()
+            } else {
+                entries.add(line.trim())
+            }
+        }
+
+        var matchedLeanType: String? = null
+        for (entry in entries) {
+            val match = contextEntryRegex.matchEntire(entry) ?: continue
+            val names = match.groupValues[1].split(Regex("""\s+""")).map { it.replace("✝", "") }
+            if (bindingName in names) {
+                val rawRhs = match.groupValues[2].trim()
+                val typeOnly = stripTopLevelLetValue(rawRhs).trim()
+                if (typeOnly.isNotEmpty()) {
+                    matchedLeanType = typeOnly
+                }
+            }
+        }
+        val leanType = matchedLeanType ?: return null
+        if (leanType.contains("?m") || leanType.contains("sorry") ||
+            leanType.startsWith("Sort") || leanType.startsWith("Type")
+        ) {
+            return null
+        }
+
+        val rendered = formatInferredType(leanType) ?: return null
+        return truncateHint(rendered)
+    }
+
+    private fun stripTopLevelLetValue(rhs: String): String {
+        var depth = 0
+        var i = 0
+        while (i < rhs.length - 1) {
+            when (rhs[i]) {
+                '(', '[', '{' -> depth++
+                ')', ']', '}' -> if (depth > 0) depth--
+                ':' -> if (depth == 0 && rhs[i + 1] == '=') {
+                    return rhs.substring(0, i)
+                }
+            }
+            i++
+        }
+        return rhs
+    }
+
+    private fun formatInferredType(leanType: String): String? {
+        val simple = ProofDiagnosticFormatter.translateSimpleType(leanType)
+        if (simple != null) return ": $simple"
+
+        val parsed = LeanParser.parseExpression(leanType)
+        if (parsed != null) {
+            val rendered = proofGenerator.generateWithNativeMetadata(parsed).code
+            val isProposition = parsed is org.giraffemail.xcode.ast.CompareNode ||
+                parsed is org.giraffemail.xcode.ast.QuantifierNode ||
+                parsed is org.giraffemail.xcode.ast.ImpliesNode ||
+                parsed is org.giraffemail.xcode.ast.CallNode
+            return if (isProposition) ": Proof[$rendered]" else ": $rendered"
+        }
+
+        val fallback = ProofDiagnosticFormatter.replaceLeanTokensInProse(leanType).trim()
+        if (fallback.isEmpty()) return null
+        val looksLikeProp = fallback.contains("==") || fallback.contains(">=") || fallback.contains("<=") ||
+            fallback.contains(">") || fallback.contains("<") || fallback.contains("!=") ||
+            fallback.contains("∀") || fallback.contains("∃") || fallback.contains("→")
+        return if (looksLikeProp) ": Proof[$fallback]" else ": $fallback"
+    }
+
+    private fun truncateHint(hint: String, maxLen: Int = 72): String {
+        if (hint.length <= maxLen) return hint
+        if (hint.startsWith(": Proof[") && hint.endsWith("]")) {
+            val inner = hint.removePrefix(": Proof[").removeSuffix("]")
+            val keep = (maxLen - ": Proof[…]".length).coerceAtLeast(12)
+            return ": Proof[${inner.take(keep)}…]"
+        }
+        return hint.take(maxLen - 1) + "…"
     }
 }
 
@@ -572,14 +795,16 @@ object ProofDiagnosticFormatter {
         return translateExpressionOrNull(rhs) ?: replaceLeanTokensInProse(rhs)
     }
 
-    private fun translateSimpleType(text: String): String? {
+    internal fun translateSimpleType(text: String): String? {
         return when (text) {
-            "ℕ" -> "Nat"
-            "ℝ" -> "Real"
-            "ℤ" -> "Int"
+            "ℕ", "Nat" -> "Nat"
+            "ℝ", "Real" -> "Real"
+            "ℤ", "Int" -> "Int"
             "Prop" -> "Prop"
+            "Bool" -> "Boolean"
+            "String" -> "String"
             "ℕ → ℝ" -> "(Nat) => Real"
-            "ℕ → ℕ" -> "(Nat) => Nat"
+            "ℕ → ℕ", "Nat → Nat" -> "(Nat) => Nat"
             "ℝ → ℝ" -> "(Real) => Real"
             else -> null
         }

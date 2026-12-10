@@ -184,6 +184,15 @@ class LeanGenerator : AbstractAstGenerator() {
 
     override fun visitAssertNode(node: AssertNode): String {
         val typePart = node.proposition?.let { " : ${generateExpression(it)}" } ?: ""
+        if (node.tacticBody != null) {
+            if (node.tacticBody.isEmpty()) {
+                return "have ${node.name}$typePart := by {\n}"
+            }
+            val body = node.tacticBody.joinToString("\n") { stmt ->
+                generateStatement(stmt).lines().joinToString("\n") { line -> "  $line" }
+            }
+            return "have ${node.name}$typePart := by {\n$body\n}"
+        }
         return if (node.proof != null) {
             "have ${node.name}$typePart := ${generateExpression(node.proof)}"
         } else {
@@ -225,6 +234,19 @@ class LeanGenerator : AbstractAstGenerator() {
             generateExpression(node.premise)
         }
         return "$premiseStr → ${generateExpression(node.conclusion)}"
+    }
+
+    override fun visitCastNode(node: CastNode): String {
+        if (node.proposition != null) {
+            return "((by exact_mod_cast ${generateExpression(node.expression)}) : ${generateExpression(node.proposition)})"
+        }
+        val target = formatType(node.targetType)
+        val renderedArg = generateLeanAtom(node.expression)
+        return if (target in LeanSyntax.castTargets.values) {
+            "(↑$renderedArg : $target)"
+        } else {
+            "(${generateExpression(node.expression)} : $target)"
+        }
     }
 
     override fun visitCallNode(node: CallNode): String {
@@ -276,7 +298,7 @@ class LeanGenerator : AbstractAstGenerator() {
     private fun generateLeanAtom(expression: ExpressionNode): String {
         val rendered = generateExpression(expression)
         return when {
-            expression is NameNode || expression is ConstantNode || expression is MemberExpressionNode -> rendered
+            expression is NameNode || expression is ConstantNode || expression is MemberExpressionNode || expression is CastNode -> rendered
             isSelfDelimitedLeanCall(expression) -> rendered
             else -> "($rendered)"
         }

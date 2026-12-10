@@ -168,6 +168,18 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         return WitnessNode(name = name, value = value)
     }
 
+    override fun visitProofLetBlockAssert(ctx: AntlrProofParser.ProofLetBlockAssertContext): AstNode {
+        val proposition = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid proposition in let statement")
+        val body = ctx.proofStatement().mapNotNull { visit(it) as? StatementNode }
+        return AssertNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
+            proposition = proposition,
+            proof = null,
+            tacticBody = body
+        )
+    }
+
     override fun visitProofLetAssert(ctx: AntlrProofParser.ProofLetAssertContext): AstNode {
         val expressions = ctx.expression()
         val proposition = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
@@ -309,6 +321,29 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         val args = ctx.arguments()?.expression()?.mapNotNull { visit(it) as? ExpressionNode }
             ?: emptyList()
         return CallNode(func = func, args = args)
+    }
+
+    override fun visitProofCast(ctx: AntlrProofParser.ProofCastContext): AstNode {
+        val expr = visit(ctx.infixExpr()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in proof cast")
+        val prop = visit(ctx.expression()) as? ExpressionNode
+            ?: UnknownNode("Invalid target proposition in proof cast")
+        return CastNode(
+            expression = expr,
+            targetType = CanonicalTypes.Proposition,
+            proposition = prop
+        )
+    }
+
+    override fun visitTypeCast(ctx: AntlrProofParser.TypeCastContext): AstNode {
+        val expr = visit(ctx.infixExpr()) as? ExpressionNode
+            ?: UnknownNode("Invalid expression in type cast")
+        val targetType = resolveTypeExpr(ctx.typeExpr())
+        return CastNode(
+            expression = expr,
+            targetType = targetType,
+            proposition = null
+        )
     }
 
     override fun visitMulDiv(ctx: AntlrProofParser.MulDivContext): AstNode {

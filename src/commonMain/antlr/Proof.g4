@@ -66,16 +66,18 @@ takeStatement
 
 // `let` defines a local value or proves a local fact without mutating the goal:
 //   let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)  (Lean: have bound : ... := ...)
+//   let xPos: Proof[x > 0] = { solve by arithmetic [h1, h2] } (Lean: have xPos : ... := by { ... })
 //   let fact: Proof[x > 0] = sorry                            (Lean: have fact : ... := by sorry)
 //   let fact = sorry                                          (Lean: have fact := by sorry)
 //   let invEps: Real = 1 / eps                                (Lean: let invEps : ℝ := 1 / eps)
 //   let invEps = 1 / eps                                      (Lean: let invEps := 1 / eps)
 //   let bound = ceilBound(1 / eps)                            (Lean: let bound := le_ceil(1 / eps))
 letStatement
-    : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'? # ProofLetAssert
-    | 'let' IDENTIFIER ':' typeExpr '=' expression ';'?                               # TypedLetAssign
-    | 'let' IDENTIFIER '=' 'sorry' ';'?                                               # SorryLetAssert
-    | 'let' IDENTIFIER '=' expression ';'?                                            # InferredLetAssign
+    : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' '{' proofStatement* '}' ';'? # ProofLetBlockAssert
+    | 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'?  # ProofLetAssert
+    | 'let' IDENTIFIER ':' typeExpr '=' expression ';'?                                # TypedLetAssign
+    | 'let' IDENTIFIER '=' 'sorry' ';'?                                                # SorryLetAssert
+    | 'let' IDENTIFIER '=' expression ';'?                                             # InferredLetAssign
     ;
 
 // goal.rewrite(ha)   /   goal.fieldSimplify()
@@ -104,6 +106,8 @@ expression
 infixExpr
     : infixExpr '.' IDENTIFIER                                      # MemberAccess
     | infixExpr '(' arguments? ')'                                  # FunctionCall
+    | infixExpr 'as' 'Proof' '[' expression ']'                     # ProofCast
+    | infixExpr 'as' typeExpr                                       # TypeCast
     | infixExpr ('*' | '/') infixExpr                               # MulDiv
     | infixExpr ('+' | '-') infixExpr                               # AddSub
     | infixExpr ('>=' | '<=' | '>' | '<' | '==' | '!=') infixExpr   # Comparison

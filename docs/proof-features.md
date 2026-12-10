@@ -94,21 +94,25 @@ theorem OneOverNLimZero
   explicitly types the starting scope (`a: (Nat) => Real`, `ha: Proof[...]`)
   and the starting goal (`Proof[SeqLim(a, 0)]`), transpiling directly to a
   Lean 4 `theorem` signature.
-- **Casts and weakenings are explicit.** `Real(n)`, `cast(hn)` and
-  `epsPos.le` are written in the source; the transpiler only respells them
-  into Lean notation (`(↑n : ℝ)`, `(by exact_mod_cast hn)`, `epsPos.le`).
-  Nothing is inserted automatically to make the output compile.
+- **Casts and weakenings are explicit.** Numeric casts (`Real(n)` or `n as Real`),
+  proof casts (`hn as Proof[Real(n) >= Real(N)]` or `cast(hn)`), and weakenings
+  (`epsPos.le`) are written in the source; the transpiler only respells them into
+  Lean notation (`(↑n : ℝ)`, `((by exact_mod_cast hn) : (↑n : ℝ) ≥ (↑N : ℝ))`,
+  `(by exact_mod_cast hn)`, `epsPos.le`). Nothing is inserted automatically to
+  make the output compile.
 - **Goal-mutating `take` vs. local `let`.**
   - `take` always pops off the front of the goal: `take eps: Real` and
     `take epsPos: Proof[eps > 0]` peel `∀` / `→` (`intro (eps : ℝ)` and
-    `intro (epsPos : eps > 0)`), while `take N = ceil(1 / eps) + 1` supplies
-    a witness for `∃` (`let N := ⌈1 / eps⌉₊ + 1` followed by `use N`, or bare
-    `use ...` for anonymous `take _ = ...`).
+    `intro (epsPos : eps > 0)`), while `take N = ceil(1 / eps) + 1` (or typed
+    `take N: Nat = ...`) supplies a witness for `∃` (`let N := ⌈1 / eps⌉₊ + 1`
+    followed by `use ⌈1 / eps⌉₊ + 1`, or bare `use ...` for anonymous `take _ = ...`).
   - `let` never mutates the goal: `let bound: Proof[...] = term` proves a
-    local fact (`have bound : ... := ...`), `let invEps: Real = 1 / eps`
-    defines a typed local value (`let invEps : ℝ := 1 / eps`), and untyped
-    `let x = expr` emits Lean `let x := expr` (which works for both local
-    data values and inferred proof facts).
+    local fact (`have bound : ... := ...`), `let xPos: Proof[x > 0] = { ... }`
+    proves a local fact using a nested tactic block (`have xPos : ... := by { ... }`),
+    `let invEps: Real = 1 / eps` defines a typed local value (`let invEps : ℝ := 1 / eps`),
+    and untyped `let x = expr` emits Lean `let x := expr` (which works for both local
+    data values and inferred proof facts, including inline casts like
+    `let hnReal = hn as Proof[Real(n) >= Real(N)]`).
 - **Solver facts are explicit.** `solve by arithmetic [bound, hnReal]`
   lists exactly the facts handed to `linarith`.
 - **An unfinished proof (`= sorry`)** generates `:= by sorry` with a TODO

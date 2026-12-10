@@ -46,6 +46,9 @@
         <backspaceHandlerDelegate
             implementation="org.giraffemail.xcode.intellij.lang.ProofBackspaceHandler"/>
 
+        <extendWordSelectionHandler
+            implementation="org.giraffemail.xcode.intellij.lang.ProofExtendWordSelectionHandler"/>
+
         <editor.linePainter
             implementation="org.giraffemail.xcode.intellij.editor.ProofEditorLinePainter"/>
 

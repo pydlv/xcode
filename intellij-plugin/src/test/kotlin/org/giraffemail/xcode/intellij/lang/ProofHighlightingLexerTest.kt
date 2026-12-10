@@ -34,6 +34,7 @@ class ProofHighlightingLexerTest {
             proof Demo(a: (Nat) => Real, h: Proof[a(0) == 1.5]): Proof[forall (n: Nat) { n >= 0 }] {
                 take n: Nat
                 let bound = ceilBound(1 / 2)
+                let castFact = h as Proof[a(0) == 1.5]
                 goal.simplify()
                 solve by arithmetic [bound]
             }
@@ -49,6 +50,7 @@ class ProofHighlightingLexerTest {
 
         assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "def"))
         assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "where"))
+        assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "as"))
         assertTrue(nonWs.contains(ProofTokenTypes.BUILTIN_FN to "abs"))
         assertTrue(nonWs.contains(ProofTokenTypes.KEYWORD to "proof"))
         assertTrue(nonWs.contains(ProofTokenTypes.BUILTIN_TYPE to "Nat"))

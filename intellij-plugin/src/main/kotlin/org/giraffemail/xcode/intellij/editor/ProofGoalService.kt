@@ -5,9 +5,11 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiManager
 import com.intellij.util.Alarm
@@ -16,6 +18,7 @@ import org.giraffemail.xcode.intellij.lean.LeanServerCommand
 import org.giraffemail.xcode.intellij.lean.LeanToolchainLocator
 import org.giraffemail.xcode.intellij.settings.ProofSettingsState
 import org.giraffemail.xcode.proofparser.FormattedGoal
+import org.giraffemail.xcode.proofparser.ImplicitBindingSite
 import org.giraffemail.xcode.proofparser.MappedLeanResult
 import org.giraffemail.xcode.proofparser.ProofDiagnosticFormatter
 import org.giraffemail.xcode.proofparser.ProofGoalFormatter
@@ -34,6 +37,7 @@ data class ProofDiagnostic(
 
 data class ProofFileAnalysis(
     val goalsByLine: Map<Int, FormattedGoal> = emptyMap(),
+    val typeInlays: List<ProofTypeInlayHint> = emptyList(),
     val diagnostics: List<ProofDiagnostic> = emptyList(),
     val statusLine: Int? = null,
     val statusMessage: String? = null,
@@ -158,11 +162,16 @@ class ProofGoalService(private val project: Project) : Disposable {
             } else {
                 // Could not recover a full parse — preserve previously computed goals above
                 // the syntax error so inline hints don't vanish while typing mid-statement.
-                val preservedGoals = previous?.goalsByLine.orEmpty().filterKeys { it < ex.line }
+                val preservedGoals = filterGoalsForDiagnostics(
+                    previous?.goalsByLine.orEmpty().filterKeys { it < ex.line },
+                    listOf(syntaxDiagnostic)
+                )
+                val preservedInlays = previous?.typeInlays.orEmpty().filter { it.proofLine < ex.line }
                 updateAnalysis(
                     file,
                     ProofFileAnalysis(
                         goalsByLine = preservedGoals,
+                        typeInlays = preservedInlays,
                         diagnostics = listOf(syntaxDiagnostic),
                         lastMapped = previous?.lastMapped,
                         virtualLeanUri = previous?.virtualLeanUri
@@ -263,10 +272,17 @@ class ProofGoalService(private val project: Project) : Disposable {
                 }
             }
 
+            val typeInlays = computeTypeInlays(
+                implicitBindings = mapped.implicitBindings,
+                goalsByLine = goalsByLine,
+                maxProofLine = maxRecoveredProofLine
+            )
+
             updateAnalysis(
                 file,
                 ProofFileAnalysis(
-                    goalsByLine = goalsByLine,
+                    goalsByLine = filterGoalsForDiagnostics(goalsByLine, diagnostics),
+                    typeInlays = typeInlays,
                     diagnostics = diagnostics,
                     lastMapped = mapped,
                     virtualLeanUri = virtualLeanUri
@@ -311,18 +327,42 @@ class ProofGoalService(private val project: Project) : Disposable {
         analysisByPath[file.path] = analysis
         ApplicationManager.getApplication().invokeLater {
             if (project.isDisposed || !file.isValid) return@invokeLater
+            val document = FileDocumentManager.getInstance().getDocument(file)
+            if (document != null) {
+                val showInlays = ProofSettingsState.getInstance().showInlayTypeHints
+                val targetInlays = if (showInlays) analysis.typeInlays else emptyList()
+                EditorFactory.getInstance().getEditors(document, project).forEach { editor ->
+                    syncTypeInlays(editor, targetInlays)
+                    editor.contentComponent.repaint()
+                }
+            }
             com.intellij.openapi.application.ReadAction.run<RuntimeException> {
                 if (project.isDisposed || !file.isValid) return@run
-                val document = FileDocumentManager.getInstance().getDocument(file)
-                if (document != null) {
-                    EditorFactory.getInstance().getEditors(document, project).forEach { editor ->
-                        editor.contentComponent.repaint()
-                    }
-                }
                 val psiFile = PsiManager.getInstance(project).findFile(file)
                 if (psiFile != null) {
                     DaemonCodeAnalyzer.getInstance(project).restart(psiFile)
                 }
+            }
+        }
+    }
+
+    private fun syncTypeInlays(editor: Editor, inlays: List<ProofTypeInlayHint>) {
+        if (editor.isDisposed) return
+        val document = editor.document
+        val docChars = document.charsSequence
+        val docLength = document.textLength
+        val inlayModel = editor.inlayModel
+
+        inlayModel.execute(true) {
+            inlayModel.getInlineElementsInRange(0, docLength, ProofTypeInlayRenderer::class.java)
+                .forEach { Disposer.dispose(it) }
+
+            for (hint in inlays) {
+                if (hint.offset < hint.name.length || hint.offset > docLength) continue
+                // Verify the identifier still ends at hint.offset in case the user kept typing
+                val identStart = hint.offset - hint.name.length
+                if (docChars.subSequence(identStart, hint.offset).toString() != hint.name) continue
+                inlayModel.addInlineElement(hint.offset, true, ProofTypeInlayRenderer(hint.text))
             }
         }
     }
@@ -336,5 +376,44 @@ class ProofGoalService(private val project: Project) : Disposable {
     companion object {
         fun getInstance(project: Project): ProofGoalService =
             project.getService(ProofGoalService::class.java)
+
+        /**
+         * Resolves inline inferred type hints (`: Real`, `: Proof[all_x > 0]`)
+         * for implicit `take`/`let` bindings using the Lean goal contexts
+         * already queried for each proof line.
+         */
+        internal fun computeTypeInlays(
+            implicitBindings: List<ImplicitBindingSite>,
+            goalsByLine: Map<Int, FormattedGoal>,
+            maxProofLine: Int? = null
+        ): List<ProofTypeInlayHint> {
+            return implicitBindings.mapNotNull { site ->
+                if (maxProofLine != null && site.proofLine > maxProofLine) return@mapNotNull null
+                val rawGoals = goalsByLine[site.proofLine]?.rawLeanGoals ?: return@mapNotNull null
+                val hintText = ProofGoalFormatter.extractBindingTypeHint(rawGoals, site.name)
+                    ?: return@mapNotNull null
+                ProofTypeInlayHint(
+                    name = site.name,
+                    proofLine = site.proofLine,
+                    offset = site.insertOffset,
+                    text = hintText
+                )
+            }
+        }
+
+        /**
+         * Drops `✓ goals accomplished` annotations whenever the file has any
+         * error diagnostic (severity 1). Lean's `$/lean/plainGoal` returns an
+         * empty goal list on failed tactic lines, which would otherwise render
+         * a misleading green `✓ goals accomplished` alongside a red error.
+         */
+        internal fun filterGoalsForDiagnostics(
+            goalsByLine: Map<Int, FormattedGoal>,
+            diagnostics: List<ProofDiagnostic>
+        ): Map<Int, FormattedGoal> {
+            val hasError = diagnostics.any { it.severity == 1 }
+            if (!hasError) return goalsByLine
+            return goalsByLine.filterValues { !it.accomplished }
+        }
     }
 }

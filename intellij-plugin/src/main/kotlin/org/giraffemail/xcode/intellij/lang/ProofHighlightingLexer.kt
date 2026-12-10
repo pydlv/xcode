@@ -160,7 +160,7 @@ class ProofHighlightingLexer : LexerBase() {
 
     companion object {
         val KEYWORDS = setOf(
-            "import", "def", "proof", "take", "let", "goal", "solve", "by", "forall", "exists", "where", "sorry"
+            "import", "def", "proof", "take", "let", "goal", "solve", "by", "forall", "exists", "where", "as", "sorry"
         )
         val BUILTIN_TYPES = setOf(
             "Proof", "Real", "Nat", "Int", "Prop", "Boolean", "String", "Number"

@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "org.giraffemail.xcode"
-version = "0.1.10"
+version = "0.1.14"
 
 kotlin {
     jvmToolchain(21)

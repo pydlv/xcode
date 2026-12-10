@@ -111,6 +111,7 @@ object LeanParser : AbstractAntlrParser<LeanLexer, AntlrLeanParser, AntlrLeanPar
         is UnknownNode -> true
         is QuantifierNode -> containsUnknown(node.body)
         is ImpliesNode -> containsUnknown(node.premise) || containsUnknown(node.conclusion)
+        is CastNode -> containsUnknown(node.expression) || (node.proposition?.let(::containsUnknown) ?: false)
         is CallNode -> containsUnknown(node.func) || node.args.any(::containsUnknown)
         is MemberExpressionNode -> containsUnknown(node.obj) || containsUnknown(node.property)
         is BinaryOpNode -> containsUnknown(node.left) || containsUnknown(node.right)
@@ -342,6 +343,15 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
         val expressions = ctx.expression()
         val proposition = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid proposition in have statement")
+        val byBlock = ctx.byBlock()
+        if (byBlock != null) {
+            return AssertNode(
+                name = ctx.IDENTIFIER()?.text ?: "",
+                proposition = proposition,
+                proof = null,
+                tacticBody = buildTacticBody(byBlock.tactic())
+            )
+        }
         // `:= by sorry` (the generator's placeholder) recovers as no proof.
         val proof = if (ctx.bySorry() != null) {
             null
@@ -356,6 +366,15 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
     }
 
     override fun visitInferredHave(ctx: AntlrLeanParser.InferredHaveContext): AstNode {
+        val byBlock = ctx.byBlock()
+        if (byBlock != null) {
+            return AssertNode(
+                name = ctx.IDENTIFIER()?.text ?: "",
+                proposition = null,
+                proof = null,
+                tacticBody = buildTacticBody(byBlock.tactic())
+            )
+        }
         val proof = if (ctx.bySorry() != null) {
             null
         } else {
@@ -522,6 +541,19 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
         val targetSymbol = ctx.typeExpr().text
         val surfaceName = reverseCastTargets[targetSymbol] ?: targetSymbol
         return CallNode(func = NameNode(id = surfaceName, ctx = Load), args = listOf(inner))
+    }
+
+    override fun visitTypedExactModCast(ctx: AntlrLeanParser.TypedExactModCastContext): AstNode {
+        val expressions = ctx.expression()
+        val inner = expressions.getOrNull(0)?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid expression in typed exact_mod_cast")
+        val targetProp = expressions.getOrNull(1)?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid target proposition in typed exact_mod_cast")
+        return CastNode(
+            expression = inner,
+            targetType = CanonicalTypes.Proposition,
+            proposition = targetProp
+        )
     }
 
     override fun visitExactModCast(ctx: AntlrLeanParser.ExactModCastContext): AstNode {

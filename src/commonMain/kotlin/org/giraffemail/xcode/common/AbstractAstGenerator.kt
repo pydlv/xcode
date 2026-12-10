@@ -70,6 +70,10 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                     collectFromNode(node.premise)
                     collectFromNode(node.conclusion)
                 }
+                is CastNode -> {
+                    collectFromNode(node.expression)
+                    node.proposition?.let { collectFromNode(it) }
+                }
                 is FunctionDefNode -> {
                     // Extract function metadata with native TypeInfo
                     val returnType = node.returnType
@@ -263,6 +267,14 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
         return "${generateExpression(node.premise)} implies ${generateExpression(node.conclusion)}"
     }
 
+    open fun visitCastNode(node: CastNode): String {
+        return if (node.proposition != null) {
+            "${generateExpression(node.expression)} as Proof[${generateExpression(node.proposition)}]"
+        } else {
+            "${generateExpression(node.expression)} as ${node.targetType}"
+        }
+    }
+
     // Dispatch for expression-level nodes
     open fun generateExpression(expression: ExpressionNode): String {
         return when (expression) {
@@ -274,6 +286,7 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is CompareNode -> visitCompareNode(expression)
             is QuantifierNode -> visitQuantifierNode(expression)
             is ImpliesNode -> visitImpliesNode(expression)
+            is CastNode -> visitCastNode(expression)
             is ListNode -> visitListNode(expression)
             is TupleNode -> visitTupleNode(expression)
             is UnknownNode -> visitUnknownNode(expression)
@@ -365,7 +378,12 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
 
     protected fun generateAtomicOperand(expression: ExpressionNode): String {
         val rendered = generateExpression(expression)
-        return if (expression is BinaryOpNode || expression is CompareNode || expression is QuantifierNode) {
+        return if (expression is BinaryOpNode ||
+            expression is CompareNode ||
+            expression is QuantifierNode ||
+            expression is ImpliesNode ||
+            expression is CastNode
+        ) {
             "($rendered)"
         } else {
             rendered

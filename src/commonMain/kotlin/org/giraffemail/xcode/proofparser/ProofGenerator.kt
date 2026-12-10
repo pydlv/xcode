@@ -86,7 +86,9 @@ class ProofGenerator : AbstractAstGenerator() {
         if (node.body.isEmpty()) {
             return "$header {}"
         }
-        val body = node.body.joinToString("\n") { "    " + generateStatement(it) }
+        val body = node.body.joinToString("\n") { stmt ->
+            generateStatement(stmt).lines().joinToString("\n") { line -> "    $line" }
+        }
         return "$header {\n$body\n}"
     }
 
@@ -114,12 +116,18 @@ class ProofGenerator : AbstractAstGenerator() {
     }
 
     override fun visitAssertNode(node: AssertNode): String {
-        val proofTerm = if (node.proof != null) generateExpression(node.proof) else "sorry"
-        return if (node.proposition != null) {
-            "let ${node.name}: Proof[${generateExpression(node.proposition)}] = $proofTerm"
-        } else {
-            "let ${node.name} = $proofTerm"
+        val propPart = node.proposition?.let { ": Proof[${generateExpression(it)}]" } ?: ""
+        if (node.tacticBody != null) {
+            if (node.tacticBody.isEmpty()) {
+                return "let ${node.name}$propPart = {}"
+            }
+            val body = node.tacticBody.joinToString("\n") { stmt ->
+                generateStatement(stmt).lines().joinToString("\n") { line -> "    $line" }
+            }
+            return "let ${node.name}$propPart = {\n$body\n}"
         }
+        val proofTerm = if (node.proof != null) generateExpression(node.proof) else "sorry"
+        return "let ${node.name}$propPart = $proofTerm"
     }
 
     override fun visitGoalTransformNode(node: GoalTransformNode): String {
@@ -147,6 +155,15 @@ class ProofGenerator : AbstractAstGenerator() {
 
     override fun visitImpliesNode(node: ImpliesNode): String {
         return "where (${generateExpression(node.premise)}) { ${generateExpression(node.conclusion)} }"
+    }
+
+    override fun visitCastNode(node: CastNode): String {
+        val operand = generateAtomicOperand(node.expression)
+        return if (node.proposition != null) {
+            "$operand as Proof[${generateExpression(node.proposition)}]"
+        } else {
+            "$operand as ${formatType(node.targetType)}"
+        }
     }
 
     private fun formatType(typeInfo: TypeInfo): String {
