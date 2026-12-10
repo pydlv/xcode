@@ -68,4 +68,36 @@ class ProofGoalServiceTest {
             inlays
         )
     }
+
+    @Test
+    fun `keeps sub-goal proved inside completed let block while outer proof is unfinished`() {
+        val goals = mapOf(
+            23 to FormattedGoal("⊢ all_x - 3 > 0", rawLeanGoals = listOf("⊢ all_x - 3 > 0"), transpiledToProof = true, accomplished = false),
+            24 to FormattedGoal("✓ sub-goal proved", rawLeanGoals = emptyList(), transpiledToProof = true, accomplished = true),
+            25 to FormattedGoal("⊢ abs(all_x - 3) == all_x - 3", rawLeanGoals = listOf("⊢ |all_x - 3| = all_x - 3"), transpiledToProof = true, accomplished = false)
+        )
+        val subBlockRanges = mapOf(23 to 23..25, 24 to 23..25)
+        val outerUnsolvedOnly = listOf(
+            ProofDiagnostic(line = 18, column = 0, severity = 1, message = "unsolved goals\n⊢ abs(all_x - 3) == all_x - 3")
+        )
+
+        val kept = ProofGoalService.filterGoalsForDiagnostics(
+            goalsByLine = goals,
+            diagnostics = outerUnsolvedOnly,
+            subBlockRangesByLine = subBlockRanges,
+            headerProofLine = 18
+        )
+        assertTrue(kept.containsKey(24))
+        assertTrue(kept.containsKey(25))
+
+        // If an error occurs inside the sub-block itself, suppress the accomplished badge
+        val innerError = outerUnsolvedOnly + ProofDiagnostic(line = 24, column = 0, severity = 1, message = "linarith failed")
+        val suppressed = ProofGoalService.filterGoalsForDiagnostics(
+            goalsByLine = goals,
+            diagnostics = innerError,
+            subBlockRangesByLine = subBlockRanges,
+            headerProofLine = 18
+        )
+        assertFalse(suppressed.containsKey(24))
+    }
 }

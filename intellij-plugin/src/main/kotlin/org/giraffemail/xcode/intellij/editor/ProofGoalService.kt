@@ -225,17 +225,24 @@ class ProofGoalService(private val project: Project) : Disposable {
             client.syncDocument(virtualLeanUri, mapped.leanCode + "\n")
 
             val goalsByLine = LinkedHashMap<Int, FormattedGoal>()
+            val subBlockRangesByLine = LinkedHashMap<Int, IntRange>()
             for (mapping in mapped.lineMappings) {
                 if (project.isDisposed) return
                 if (maxRecoveredProofLine != null && mapping.proofLine > maxRecoveredProofLine) continue
+                mapping.subBlockProofRange?.let { subBlockRangesByLine[mapping.proofLine] = it }
                 val rawGoals = try {
-                    client.queryPlainGoal(virtualLeanUri, mapping.leanEndLine, mapping.leanEndColumn)
+                    client.queryPlainGoal(virtualLeanUri, mapping.goalQueryLine, mapping.goalQueryColumn)
                 } catch (e: Exception) {
-                    logger.debug("$/lean/plainGoal query failed at line ${mapping.leanEndLine}", e)
+                    logger.debug("$/lean/plainGoal query failed at line ${mapping.goalQueryLine}", e)
                     null
                 }
                 if (rawGoals != null) {
-                    goalsByLine[mapping.proofLine] = ProofGoalFormatter.formatGoals(rawGoals)
+                    val formatted = ProofGoalFormatter.formatGoals(rawGoals)
+                    goalsByLine[mapping.proofLine] = if (mapping.subBlockProofRange != null && formatted.accomplished) {
+                        formatted.copy(inlineText = "✓ sub-goal proved")
+                    } else {
+                        formatted
+                    }
                 }
             }
 
@@ -281,7 +288,12 @@ class ProofGoalService(private val project: Project) : Disposable {
             updateAnalysis(
                 file,
                 ProofFileAnalysis(
-                    goalsByLine = filterGoalsForDiagnostics(goalsByLine, diagnostics),
+                    goalsByLine = filterGoalsForDiagnostics(
+                        goalsByLine = goalsByLine,
+                        diagnostics = diagnostics,
+                        subBlockRangesByLine = subBlockRangesByLine,
+                        headerProofLine = mapped.headerProofLine
+                    ),
                     typeInlays = typeInlays,
                     diagnostics = diagnostics,
                     lastMapped = mapped,
@@ -406,14 +418,30 @@ class ProofGoalService(private val project: Project) : Disposable {
          * error diagnostic (severity 1). Lean's `$/lean/plainGoal` returns an
          * empty goal list on failed tactic lines, which would otherwise render
          * a misleading green `✓ goals accomplished` alongside a red error.
+         *
+         * For inner `let ... = { ... }` mini-proof lines, keeps `✓ sub-goal proved`
+         * as long as no error occurs inside (or before) that sub-block (ignoring
+         * the outer proof header's `unsolved goals` diagnostic while the rest of
+         * the outer proof is still being written).
          */
         internal fun filterGoalsForDiagnostics(
             goalsByLine: Map<Int, FormattedGoal>,
-            diagnostics: List<ProofDiagnostic>
+            diagnostics: List<ProofDiagnostic>,
+            subBlockRangesByLine: Map<Int, IntRange> = emptyMap(),
+            headerProofLine: Int? = null
         ): Map<Int, FormattedGoal> {
-            val hasError = diagnostics.any { it.severity == 1 }
-            if (!hasError) return goalsByLine
-            return goalsByLine.filterValues { !it.accomplished }
+            val errors = diagnostics.filter { it.severity == 1 }
+            if (errors.isEmpty()) return goalsByLine
+            return goalsByLine.filter { (line, goal) ->
+                if (!goal.accomplished) return@filter true
+                val subRange = subBlockRangesByLine[line] ?: return@filter false
+                errors.none { err ->
+                    val isOuterUnsolvedHeader = headerProofLine != null &&
+                        err.line == headerProofLine &&
+                        err.message.contains("unsolved goals", ignoreCase = true)
+                    !isOuterUnsolvedHeader && (err.line in subRange || err.line < subRange.first)
+                }
+            }
         }
     }
 }

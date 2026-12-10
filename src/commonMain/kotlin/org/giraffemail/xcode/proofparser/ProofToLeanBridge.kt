@@ -21,7 +21,10 @@ data class ProofLineMapping(
     val leanStartLine: Int,
     val leanEndLine: Int,
     val leanEndColumn: Int,
-    val isHeader: Boolean = false
+    val isHeader: Boolean = false,
+    val goalQueryLine: Int = leanEndLine,
+    val goalQueryColumn: Int = leanEndColumn,
+    val subBlockProofRange: IntRange? = null
 )
 
 /**
@@ -350,7 +353,8 @@ object ProofToLeanBridge {
             stmtCtxs: List<AntlrProofParser.ProofStatementContext>,
             stmts: List<org.giraffemail.xcode.ast.StatementNode>,
             indent: String,
-            fallbackStartLine: Int
+            fallbackStartLine: Int,
+            subBlockProofRange: IntRange? = null
         ) {
             stmts.forEachIndexed { index, stmt ->
                 val stmtCtx = stmtCtxs.getOrNull(index)
@@ -364,6 +368,7 @@ object ProofToLeanBridge {
                         ?: (fallbackStartLine + index)).coerceAtLeast(0)
                     val blockEndProofLine = ((blockCtx.stop?.line ?: blockCtx.start?.line ?: (blockStartProofLine + 1)) - 1)
                         .coerceAtLeast(blockStartProofLine)
+                    val innerBlockRange = blockStartProofLine..blockEndProofLine
 
                     val headerLeanLine = leanGenerator.generateWithNativeMetadata(
                         stmt.copy(tacticBody = emptyList())
@@ -377,7 +382,8 @@ object ProofToLeanBridge {
                                 leanStartLine = openLeanLineIdx,
                                 leanEndLine = openLeanLineIdx,
                                 leanEndColumn = leanLines[openLeanLineIdx].length,
-                                isHeader = false
+                                isHeader = false,
+                                subBlockProofRange = innerBlockRange
                             )
                         )
                     }
@@ -386,18 +392,25 @@ object ProofToLeanBridge {
                         stmtCtxs = blockCtx.proofStatement(),
                         stmts = stmt.tacticBody,
                         indent = "$indent  ",
-                        fallbackStartLine = blockStartProofLine + 1
+                        fallbackStartLine = blockStartProofLine + 1,
+                        subBlockProofRange = innerBlockRange
                     )
 
                     val closeLeanLineIdx = leanLines.size
                     leanLines.add("$indent}")
+                    // Query `$/lean/plainGoal` on the line after `}` (col 0) so Lean reports the
+                    // restored outer goal (with the newly proved `let` fact in scope) rather than
+                    // the completed inner block's empty goal list.
                     mappings.add(
                         ProofLineMapping(
                             proofLine = blockEndProofLine,
                             leanStartLine = if (blockStartProofLine == blockEndProofLine) openLeanLineIdx else closeLeanLineIdx,
                             leanEndLine = closeLeanLineIdx,
                             leanEndColumn = leanLines[closeLeanLineIdx].length,
-                            isHeader = false
+                            isHeader = false,
+                            goalQueryLine = closeLeanLineIdx + 1,
+                            goalQueryColumn = 0,
+                            subBlockProofRange = subBlockProofRange
                         )
                     )
                 } else {
@@ -416,7 +429,8 @@ object ProofToLeanBridge {
                             leanStartLine = leanStart,
                             leanEndLine = leanEnd,
                             leanEndColumn = leanLines[leanEnd].length,
-                            isHeader = false
+                            isHeader = false,
+                            subBlockProofRange = subBlockProofRange
                         )
                     )
                 }

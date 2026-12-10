@@ -557,13 +557,25 @@ class ProofToLeanBridgeTest {
         val blockOpenLine = proof.lines().indexOfFirst { it.contains("let all_x_pos:") }
         val innerLetLine = proof.lines().indexOfFirst { it.contains("let inv_pos =") }
         val innerSolveLine = proof.lines().indexOfFirst { it.contains("solve by arithmetic [inv_pos") }
+        val blockCloseLine = innerSolveLine + 1
         val outerSolveLine = proof.lines().indexOfFirst { it.contains("solve by arithmetic [all_x_pos]") }
 
-        val mappedProofLines = mapped.lineMappings.map { it.proofLine }
-        assertTrue(blockOpenLine in mappedProofLines)
-        assertTrue(innerLetLine in mappedProofLines)
-        assertTrue(innerSolveLine in mappedProofLines)
-        assertTrue(outerSolveLine in mappedProofLines)
+        val byProofLine = mapped.lineMappings.associateBy { it.proofLine }
+        assertTrue(blockOpenLine in byProofLine)
+        assertTrue(innerLetLine in byProofLine)
+        assertTrue(innerSolveLine in byProofLine)
+        assertTrue(blockCloseLine in byProofLine)
+        assertTrue(outerSolveLine in byProofLine)
+
+        // Inner statements belong to the sub-block range
+        assertEquals(blockOpenLine..blockCloseLine, byProofLine[innerLetLine]!!.subBlockProofRange)
+        assertEquals(blockOpenLine..blockCloseLine, byProofLine[innerSolveLine]!!.subBlockProofRange)
+
+        // Closing brace queries the next Lean line at col 0 to restore the outer goal
+        val closeMapping = byProofLine[blockCloseLine]!!
+        assertEquals(closeMapping.leanEndLine + 1, closeMapping.goalQueryLine)
+        assertEquals(0, closeMapping.goalQueryColumn)
+        assertNull(closeMapping.subBlockProofRange)
     }
 
     @Test
