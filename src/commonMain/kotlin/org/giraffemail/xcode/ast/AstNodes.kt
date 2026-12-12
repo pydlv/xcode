@@ -10,8 +10,16 @@ enum class CanonicalTypes : TypeInfo {
     Boolean,
     Void,
     Any,
+    // Proof-oriented numeric types. These are kept distinct from Number on
+    // purpose: in Lean, Nat and Real are different types and mixing them is
+    // exactly where explicit casts are required. Collapsing them into Number
+    // (as int/float/double are above) would erase that distinction.
+    Natural,
+    Real,
+    // The type of a proposition / hypothesis in a proof.
+    Proposition,
     Unknown;
-    
+
     companion object {
         // Minimal fromString support for backward compatibility during transition
         fun fromString(type: String): CanonicalTypes = when (type.lowercase()) {
@@ -20,6 +28,9 @@ enum class CanonicalTypes : TypeInfo {
             "boolean", "bool" -> Boolean
             "void" -> Void
             "any" -> Any
+            "nat", "natural" -> Natural
+            "real" -> Real
+            "prop", "proposition" -> Proposition
             else -> Unknown
         }
     }
@@ -30,12 +41,14 @@ sealed class TypeDefinition : TypeInfo {
     data class Simple(val type: CanonicalTypes) : TypeDefinition()
     data class Tuple(val elementTypes: List<CanonicalTypes>) : TypeDefinition()
     data class Array(val elementType: CanonicalTypes, val isHomogeneous: Boolean = true) : TypeDefinition()
+    data class Function(val paramType: TypeInfo, val returnType: TypeInfo) : TypeDefinition()
     data class Custom(val typeName: String) : TypeDefinition()
     data object Unknown : TypeDefinition()
     
     companion object {
         fun tuple(vararg types: CanonicalTypes): TypeDefinition = Tuple(types.toList())
         fun array(elementType: CanonicalTypes, homogeneous: Boolean = true): TypeDefinition = Array(elementType, homogeneous)
+        fun function(paramType: TypeInfo, returnType: TypeInfo): TypeDefinition = Function(paramType, returnType)
         fun custom(typeName: String): TypeDefinition = Custom(typeName)
     }
 }
@@ -108,6 +121,123 @@ data class ForLoopNode(
     val body: List<StatementNode>,       // Statements to execute in the loop body
     val orelse: List<StatementNode> = emptyList()  // Optional else clause (Python only)
 ) : StatementNode
+
+// --- Proof Nodes ---
+// These nodes model a tactic-style proof independently of any one surface
+// syntax. The proof language's parser produces them, the Lean generator
+// consumes them, and the proof language's own generator can render them back.
+// If the surface syntax is revised later, only the parser/generator for that
+// syntax should need to change; these nodes are the stable semantics.
+
+// A parameter in a proof signature (initial scope: data or hypothesis):
+//   `a: (Nat) => Real`                               -> ProofParam("a", Function(Natural, Real))
+//   `ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]`  -> ProofParam("ha", Proposition, proposition = ...)
+data class ProofParam(
+    val name: String,
+    val typeInfo: TypeInfo = CanonicalTypes.Unknown,
+    val proposition: ExpressionNode? = null
+)
+
+// Top-level module import in a proof file:
+//   `import Mathlib`  (Lean: `import Mathlib`)
+data class ImportNode(
+    val module: String
+) : StatementNode
+
+// Top-level definition in a proof file:
+//   `def SeqLim(a: (Nat) => Real, L: Real): Prop = ...`
+data class DefNode(
+    val name: String,
+    val params: List<ProofParam> = emptyList(),
+    val returnType: TypeInfo = CanonicalTypes.Unknown,
+    val body: ExpressionNode
+) : StatementNode
+
+// A whole named proof with typed initial scope (params) and initial goal:
+//   `proof OneOverNLimZero(a: (Nat) => Real, ha: Proof[...]): Proof[SeqLim(a, 0)] { ... }`
+data class ProofNode(
+    val name: String,
+    val params: List<ProofParam> = emptyList(),
+    val goal: ExpressionNode? = null,
+    val body: List<StatementNode>
+) : StatementNode
+
+// Bring a variable or hypothesis into scope from the front of the goal.
+// Surface examples:
+//   `take eps: Real`              -> IntroNode("eps", CanonicalTypes.Real)
+//   `take epsPos: Proof[eps > 0]` -> IntroNode("epsPos", CanonicalTypes.Proposition, proposition = ...)
+//   `take x` (untyped Lean intro) -> IntroNode("x", CanonicalTypes.Unknown)
+data class IntroNode(
+    val name: String,
+    val typeInfo: TypeInfo = CanonicalTypes.Unknown,
+    val proposition: ExpressionNode? = null
+) : StatementNode
+
+// Provide the witness for an existential goal.
+// Surface examples: `take N = ceil(1 / eps) + 1`, `take k: Nat = n + 2`, or anonymous `take _ = ...`
+data class WitnessNode(
+    val name: String,
+    val value: ExpressionNode,
+    val typeInfo: TypeInfo = CanonicalTypes.Unknown
+) : StatementNode
+
+// Assert a named intermediate fact, with an optional proposition (when
+// omitted, Lean infers the type from the proof term), optional proof term,
+// or optional tactic block (`let h: Proof[P] = { ... }`).
+// Surface examples:
+//   `let scaled: Proof[eps * Real(n) >= eps * Real(N)] = mulMono(cast(hn), epsPos.le)`
+//   `let xPos: Proof[x > 0] = { solve by arithmetic [h1, h2] }`
+//   `let fact = sorry`
+// Casts and weakenings (e.g. `.le`) are written explicitly in the source;
+// no generator inserts them automatically.
+data class AssertNode(
+    val name: String,
+    val proposition: ExpressionNode? = null,
+    val proof: ExpressionNode? = null,
+    val tacticBody: List<StatementNode>? = null
+) : StatementNode
+
+// Apply a named transformation to the current goal.
+// Surface examples: `goal.rewrite(ha)`, `goal.fieldSimplify()`
+data class GoalTransformNode(
+    val transform: String,
+    val args: List<ExpressionNode> = emptyList()
+) : StatementNode
+
+// Close (or advance) the goal with a solver, optionally naming the facts it
+// may use. The facts are always listed explicitly in the source.
+// Surface example: `solve by arithmetic [scaled, bound]`
+data class SolveNode(
+    val solver: String,
+    val facts: List<String> = emptyList()
+) : StatementNode
+
+// Quantified proposition expression:
+//   `forall (n: Nat) { a(n) == 1 / Real(n) }`
+//   `forall (n: Nat) where (n >= N) { ... }`
+//   `exists (N: Nat) { ... }`
+data class QuantifierNode(
+    val quantifier: String,
+    val variable: String,
+    val varType: TypeInfo = CanonicalTypes.Unknown,
+    val body: ExpressionNode
+) : ExpressionNode
+
+// Logical implication expression:
+//   `where (eps > 0) { ... }`  (Lean: `eps > 0 → ...`)
+data class ImpliesNode(
+    val premise: ExpressionNode,
+    val conclusion: ExpressionNode
+) : ExpressionNode
+
+// Explicit cast expression:
+//   `hn as Proof[Real(n) >= Real(N)]` -> Lean: `((by exact_mod_cast hn) : (↑n : ℝ) ≥ (↑N : ℝ))`
+//   `n as Real`                       -> Lean: `(↑n : ℝ)`
+data class CastNode(
+    val expression: ExpressionNode,
+    val targetType: TypeInfo = CanonicalTypes.Unknown,
+    val proposition: ExpressionNode? = null
+) : ExpressionNode
 
 data class CallNode(
     val func: ExpressionNode,

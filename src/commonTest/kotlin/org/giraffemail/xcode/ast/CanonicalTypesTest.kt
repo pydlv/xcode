@@ -15,6 +15,11 @@ class CanonicalTypesTest {
         assertEquals(CanonicalTypes.Number, CanonicalTypes.fromString("int"))
         assertEquals(CanonicalTypes.Boolean, CanonicalTypes.fromString("boolean"))
         assertEquals(CanonicalTypes.Void, CanonicalTypes.fromString("void"))
+        assertEquals(CanonicalTypes.Natural, CanonicalTypes.fromString("nat"))
+        assertEquals(CanonicalTypes.Natural, CanonicalTypes.fromString("natural"))
+        assertEquals(CanonicalTypes.Real, CanonicalTypes.fromString("real"))
+        assertEquals(CanonicalTypes.Proposition, CanonicalTypes.fromString("prop"))
+        assertEquals(CanonicalTypes.Proposition, CanonicalTypes.fromString("proposition"))
         assertEquals(CanonicalTypes.Unknown, CanonicalTypes.fromString("unknown_type"))
     }
 

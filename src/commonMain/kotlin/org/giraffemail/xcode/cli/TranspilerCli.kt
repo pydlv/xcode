@@ -9,6 +9,10 @@ import org.giraffemail.xcode.pythonparser.PythonGenerator
 import org.giraffemail.xcode.pythonparser.PythonParser
 import org.giraffemail.xcode.typescriptparser.TypeScriptGenerator
 import org.giraffemail.xcode.typescriptparser.TypeScriptParser
+import org.giraffemail.xcode.proofparser.ProofGenerator
+import org.giraffemail.xcode.proofparser.ProofParser
+import org.giraffemail.xcode.leanparser.LeanGenerator
+import org.giraffemail.xcode.leanparser.LeanParser
 
 data class LanguageConfig(
     val name: String,
@@ -23,7 +27,11 @@ class TranspilerCli {
         "python" to LanguageConfig("Python", listOf("py"), PythonParser::parseWithNativeMetadata) { ast -> PythonGenerator().generateWithNativeMetadata(ast) },
         "javascript" to LanguageConfig("JavaScript", listOf("js", "mjs"), JavaScriptParser::parseWithNativeMetadata) { ast -> JavaScriptGenerator().generateWithNativeMetadata(ast) },
         "java" to LanguageConfig("Java", listOf("java"), JavaParser::parseWithNativeMetadata) { ast -> JavaGenerator().generateWithNativeMetadata(ast) },
-        "typescript" to LanguageConfig("TypeScript", listOf("ts"), TypeScriptParser::parseWithNativeMetadata) { ast -> TypeScriptGenerator().generateWithNativeMetadata(ast) }
+        "typescript" to LanguageConfig("TypeScript", listOf("ts"), TypeScriptParser::parseWithNativeMetadata) { ast -> TypeScriptGenerator().generateWithNativeMetadata(ast) },
+        "proof" to LanguageConfig("Proof", listOf("proof"), ProofParser::parseWithNativeMetadata) { ast -> ProofGenerator().generateWithNativeMetadata(ast) },
+        // Lean is bidirectional with the proof language: LeanParser covers
+        // the subset of tactic blocks that LeanGenerator emits (see Lean.g4).
+        "lean" to LanguageConfig("Lean", listOf("lean"), LeanParser::parseWithNativeMetadata) { ast -> LeanGenerator().generateWithNativeMetadata(ast) }
     )
     
     fun run(args: Array<String>) {
@@ -135,8 +143,8 @@ class TranspilerCli {
         // Parse source code to AST with empty metadata
         val ast = sourceConfig.parseWithNativeMetadataFn(sourceCode, emptyList())
         
-        // Generate target code from AST and extract the code part
-        val targetCodeWithMetadata = sourceConfig.generateWithNativeMetadataFn(ast)
+        // Generate target code from AST using the target language's generator
+        val targetCodeWithMetadata = targetConfig.generateWithNativeMetadataFn(ast)
         val targetCode = targetCodeWithMetadata.code
         
         // Determine output path
@@ -176,9 +184,10 @@ class TranspilerCli {
             |Supported languages: ${supportedLanguages.keys.joinToString(", ")}
             |
             |Examples:
-            |  xcode -t javascript example.py           # Python to JavaScript
-            |  xcode -s java -t python -o out.py MyClass.java  # Java to Python
-            |  xcode --target typescript script.js     # JavaScript to TypeScript
+            |  xcode -t javascript example.py                 # Python to JavaScript
+            |  xcode -s java -t python -o out.py MyClass.java # Java to Python
+            |  xcode --target typescript script.js            # JavaScript to TypeScript
+            |  xcode -t lean proof.proof                      # Proof to Lean
             """.trimMargin())
     }
     

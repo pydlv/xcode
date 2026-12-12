@@ -127,6 +127,50 @@ object ParserUtils {
                 is CallStatementNode -> {
                     assignments.addAll(collectAssignmentNodes(node.call))
                 }
+                is ImportNode -> {
+                    // No expressions to collect from an import statement.
+                }
+                is DefNode -> {
+                    node.params.forEach { param ->
+                        param.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    }
+                    assignments.addAll(collectAssignmentNodes(node.body))
+                }
+                is ProofNode -> {
+                    node.params.forEach { param ->
+                        param.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    }
+                    node.goal?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    node.body.forEach { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is IntroNode -> {
+                    node.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is WitnessNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.value))
+                }
+                is AssertNode -> {
+                    node.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    node.proof?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                    node.tacticBody?.forEach { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is GoalTransformNode -> {
+                    node.args.forEach { assignments.addAll(collectAssignmentNodes(it)) }
+                }
+                is SolveNode -> {
+                    // No expressions to collect from a solver invocation.
+                }
+                is QuantifierNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.body))
+                }
+                is ImpliesNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.premise))
+                    assignments.addAll(collectAssignmentNodes(node.conclusion))
+                }
+                is CastNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.expression))
+                    node.proposition?.let { assignments.addAll(collectAssignmentNodes(it)) }
+                }
                 is BinaryOpNode -> {
                     assignments.addAll(collectAssignmentNodes(node.left))
                     assignments.addAll(collectAssignmentNodes(node.right))
@@ -381,6 +425,41 @@ object ParserUtils {
                     node.copy(
                         obj = injectIntoNode(node.obj) as ExpressionNode,
                         property = injectIntoNode(node.property) as ExpressionNode
+                    )
+                }
+                is ProofNode -> {
+                    node.copy(
+                        params = node.params.map { param ->
+                            param.copy(proposition = param.proposition?.let { injectIntoNode(it) as ExpressionNode })
+                        },
+                        goal = node.goal?.let { injectIntoNode(it) as ExpressionNode },
+                        body = node.body.map { stmt -> injectIntoNode(stmt) as StatementNode }
+                    )
+                }
+                is IntroNode -> {
+                    node.copy(proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode })
+                }
+                is WitnessNode -> {
+                    node.copy(value = injectIntoNode(node.value) as ExpressionNode)
+                }
+                is AssertNode -> {
+                    node.copy(
+                        proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode },
+                        proof = node.proof?.let { injectIntoNode(it) as ExpressionNode },
+                        tacticBody = node.tacticBody?.map { stmt -> injectIntoNode(stmt) as StatementNode }
+                    )
+                }
+                is GoalTransformNode -> {
+                    node.copy(args = node.args.map { arg -> injectIntoNode(arg) as ExpressionNode })
+                }
+                is SolveNode -> node
+                is QuantifierNode -> {
+                    node.copy(body = injectIntoNode(node.body) as ExpressionNode)
+                }
+                is CastNode -> {
+                    node.copy(
+                        expression = injectIntoNode(node.expression) as ExpressionNode,
+                        proposition = node.proposition?.let { injectIntoNode(it) as ExpressionNode }
                     )
                 }
                 else -> node

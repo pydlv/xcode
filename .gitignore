@@ -3,3 +3,4 @@
 build/
 /xcode.code-workspace
 /.kotlin/
+.intellijPlatform/

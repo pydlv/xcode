@@ -1,0 +1,33 @@
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Tactic.Linarith
+
+def SeqLim(a: (Nat) => Real, L: Real): Prop =
+    forall (eps: Real) where (eps > 0) {
+        exists (N: Nat) {
+            forall (n: Nat) where (n >= N) {
+                abs(a(n) - L) < eps
+            }
+        }
+    }
+
+proof OneOverNLimZero(
+    a: (Nat) => Real,
+    ha: Proof[forall (n: Nat) { a(n) == 1 / Real(n) }]
+): Proof[SeqLim(a, 0)] {
+    goal.rewrite(SeqLim)
+    take eps: Real
+    take epsPos: Proof[eps > 0]
+    take N = ceil(1 / eps) + 1
+    take n: Nat
+    take hn: Proof[n >= N]
+    goal.rewrite(ha)
+    let nPos: Proof[Real(n) > 0] = cast(Nat.lt_of_lt_of_le(Nat.succ_pos(ceil(1 / eps)), hn))
+    let ceilLe: Proof[1 / eps <= Real(ceil(1 / eps))] = ceilBound(1 / eps)
+    let ceilLtN: Proof[Real(ceil(1 / eps)) < Real(N)] = cast(Nat.lt_succ_self(ceil(1 / eps)))
+    let bound: Proof[1 / eps < Real(N)] = lt_of_le_of_lt(ceilLe, ceilLtN)
+    let hnReal: Proof[Real(n) >= Real(N)] = cast(hn)
+    goal.rewrite(sub_zero)
+    goal.rewrite(abs_of_pos(one_div_pos.mpr(nPos)))
+    goal.rewrite(one_div_lt(nPos, epsPos))
+    solve by arithmetic [bound, hnReal]
+}

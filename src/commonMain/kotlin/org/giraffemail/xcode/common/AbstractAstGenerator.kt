@@ -41,6 +41,39 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                 is ModuleNode -> {
                     node.body.forEach { collectFromNode(it) }
                 }
+                is DefNode -> {
+                    node.params.forEach { param -> param.proposition?.let { collectFromNode(it) } }
+                    collectFromNode(node.body)
+                }
+                is ProofNode -> {
+                    node.params.forEach { param -> param.proposition?.let { collectFromNode(it) } }
+                    node.goal?.let { collectFromNode(it) }
+                    node.body.forEach { collectFromNode(it) }
+                }
+                is IntroNode -> {
+                    node.proposition?.let { collectFromNode(it) }
+                }
+                is AssertNode -> {
+                    node.proposition?.let { collectFromNode(it) }
+                    node.proof?.let { collectFromNode(it) }
+                }
+                is WitnessNode -> {
+                    collectFromNode(node.value)
+                }
+                is GoalTransformNode -> {
+                    node.args.forEach { collectFromNode(it) }
+                }
+                is QuantifierNode -> {
+                    collectFromNode(node.body)
+                }
+                is ImpliesNode -> {
+                    collectFromNode(node.premise)
+                    collectFromNode(node.conclusion)
+                }
+                is CastNode -> {
+                    collectFromNode(node.expression)
+                    node.proposition?.let { collectFromNode(it) }
+                }
                 is FunctionDefNode -> {
                     // Extract function metadata with native TypeInfo
                     val returnType = node.returnType
@@ -174,7 +207,71 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is IfNode -> visitIfNode(statement)
             is ForLoopNode -> visitForLoopNode(statement)
             is ReturnNode -> visitReturnNode(statement)
+            is ImportNode -> visitImportNode(statement)
+            is DefNode -> visitDefNode(statement)
+            is ProofNode -> visitProofNode(statement)
+            is IntroNode -> visitIntroNode(statement)
+            is WitnessNode -> visitWitnessNode(statement)
+            is AssertNode -> visitAssertNode(statement)
+            is GoalTransformNode -> visitGoalTransformNode(statement)
+            is SolveNode -> visitSolveNode(statement)
             is UnknownNode -> visitUnknownNode(statement)
+        }
+    }
+
+    // --- Proof node generation ---
+    // Open (not part of AstGeneratorVisitor) so the existing language
+    // generators do not have to implement proof support. The default
+    // rendering is a comment; generators that target proof-aware languages
+    // (Lean, the proof language itself) override these.
+
+    open fun visitImportNode(node: ImportNode): String {
+        return "// import ${node.module}"
+    }
+
+    open fun visitDefNode(node: DefNode): String {
+        return "// def ${node.name} = ${generateExpression(node.body)}"
+    }
+
+    open fun visitProofNode(node: ProofNode): String {
+        val body = node.body.joinToString("\n") { generateStatement(it) }
+        return "// proof ${node.name}\n$body"
+    }
+
+    open fun visitIntroNode(node: IntroNode): String {
+        return "// intro ${node.name}"
+    }
+
+    open fun visitWitnessNode(node: WitnessNode): String {
+        return "// witness ${node.name} = ${generateExpression(node.value)}"
+    }
+
+    open fun visitAssertNode(node: AssertNode): String {
+        val prop = node.proposition?.let { ": ${generateExpression(it)}" } ?: ""
+        return "// assert ${node.name}$prop"
+    }
+
+    open fun visitGoalTransformNode(node: GoalTransformNode): String {
+        return "// goal.${node.transform}"
+    }
+
+    open fun visitSolveNode(node: SolveNode): String {
+        return "// solve by ${node.solver}"
+    }
+
+    open fun visitQuantifierNode(node: QuantifierNode): String {
+        return "${node.quantifier} ${node.variable}, ${generateExpression(node.body)}"
+    }
+
+    open fun visitImpliesNode(node: ImpliesNode): String {
+        return "${generateExpression(node.premise)} implies ${generateExpression(node.conclusion)}"
+    }
+
+    open fun visitCastNode(node: CastNode): String {
+        return if (node.proposition != null) {
+            "${generateExpression(node.expression)} as Proof[${generateExpression(node.proposition)}]"
+        } else {
+            "${generateExpression(node.expression)} as ${node.targetType}"
         }
     }
 
@@ -187,6 +284,9 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is MemberExpressionNode -> visitMemberExpressionNode(expression)
             is BinaryOpNode -> visitBinaryOpNode(expression)
             is CompareNode -> visitCompareNode(expression)
+            is QuantifierNode -> visitQuantifierNode(expression)
+            is ImpliesNode -> visitImpliesNode(expression)
+            is CastNode -> visitCastNode(expression)
             is ListNode -> visitListNode(expression)
             is TupleNode -> visitTupleNode(expression)
             is UnknownNode -> visitUnknownNode(expression)
@@ -274,6 +374,56 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
         val leftStr = generateExpression(left)
         val rightStr = generateExpression(right)
         return "$leftStr $operator $rightStr"
+    }
+
+    protected fun generateAtomicOperand(expression: ExpressionNode): String {
+        val rendered = generateExpression(expression)
+        return if (expression is BinaryOpNode ||
+            expression is CompareNode ||
+            expression is QuantifierNode ||
+            expression is ImpliesNode ||
+            expression is CastNode
+        ) {
+            "($rendered)"
+        } else {
+            rendered
+        }
+    }
+
+    /**
+     * Parenthesise a nested binary/compare operand only when standard
+     * operator precedence (`*`/`/` > `+`/`-` > comparisons) would otherwise
+     * regroup it.
+     */
+    protected fun generatePrecedenceOperand(
+        expression: ExpressionNode,
+        enclosingOp: String,
+        isRight: Boolean
+    ): String {
+        if (expression is QuantifierNode) {
+            return "(${generateExpression(expression)})"
+        }
+        val operandOp = when (expression) {
+            is BinaryOpNode -> expression.op
+            is CompareNode -> expression.op
+            else -> null
+        } ?: return generateExpression(expression)
+
+        val operandPrec = binaryOperatorPrecedence(operandOp)
+        val enclosingPrec = binaryOperatorPrecedence(enclosingOp)
+        val needsParens = operandPrec < enclosingPrec ||
+            (operandPrec == 0 && enclosingPrec == 0) ||
+            (isRight && operandPrec == enclosingPrec &&
+                (enclosingOp in setOf("-", "/") || operandOp in setOf("-", "/")))
+        return if (needsParens) "(${generateExpression(expression)})" else generateExpression(expression)
+    }
+
+    private fun binaryOperatorPrecedence(op: String): Int {
+        return when (op) {
+            "*", "/" -> 2
+            "+", "-" -> 1
+            else -> 0 // comparisons bind least tightly
+        }
     }
     
     // Default implementations for ListNode and TupleNode
