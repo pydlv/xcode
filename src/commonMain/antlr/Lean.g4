@@ -53,6 +53,8 @@ tactic
     | useStatement
     | rewriteStatement
     | haveStatement
+    | simpOnlyAtStatement
+    | tryPushCastAtStatement
     | solverStatement
     | goalTransformStatement
     ;
@@ -84,16 +86,25 @@ rewriteStatement: 'rewrite' '[' expressionList ']' ;
 
 // have bound : 1 / eps < (↑N : ℝ) := le_ceil (1 / eps)
 // have xPos : x > 0 := by { linarith [h1, h2] }
+// have xPos : x > 0 := by linarith
 // have bound := le_ceil (1 / eps)
 // have fact : x > 0 := by sorry
 // have fact := by sorry
 haveStatement
-    : 'have' IDENTIFIER ':' expression ':=' (bySorry | byBlock | expression) # TypedHave
-    | 'have' IDENTIFIER ':=' (bySorry | byBlock | expression)                # InferredHave
+    : 'have' IDENTIFIER ':' expression ':=' (bySorry | byBlock | byTactic | expression) # TypedHave
+    | 'have' IDENTIFIER ':=' (bySorry | byBlock | byTactic | expression)                # InferredHave
     ;
 
 bySorry: 'by' 'sorry' ;
 byBlock: 'by' '{' tactic* '}' ;
+byTactic: 'by' solverStatement ;
+
+// Emitted by LiftProofNode (`let hnReal = Real[hn]`):
+//   simp only [ne_eq, ← Nat.cast_lt (α := ℝ), ...] at hnReal
+//   try push_cast at hnReal
+simpOnlyAtStatement: 'simp' 'only' '[' simpArg (',' simpArg)* ']' 'at' IDENTIFIER ;
+simpArg: '←'? expression ('(' (IDENTIFIER | 'α') ':=' typeExpr ')')? ;
+tryPushCastAtStatement: 'try' 'push_cast' 'at' IDENTIFIER ;
 
 // linarith [scaled, bound]
 solverStatement: 'linarith' ('[' identifierList ']')? ;

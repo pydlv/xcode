@@ -623,4 +623,74 @@ class ProofToLeanBridgeTest {
         val goalWithMeta = listOf("h : ?m.42\n⊢ True")
         assertNull(ProofGoalFormatter.extractBindingTypeHint(goalWithMeta, "h"))
     }
+
+    @Test
+    fun `ceil destructuring and Real proof lift and inline solve let transpile and round-trip losslessly`() {
+        val proof = """
+            import Mathlib.Algebra.Order.Archimedean.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            proof Exercise12(): Proof[forall (x: Real) { exists (N: Nat) { forall (n: Nat) where (n >= N) { Real(n) > x } } }] {
+                take x
+                let (ceilX, ceilXBound) = ceil(x)
+                take N = ceilX + 1
+                take n
+                take hn
+                let hnReal = Real[hn]
+                let step: Proof[Real(n) > x] = solve by arithmetic
+                solve by arithmetic [step]
+            }
+        """.trimIndent()
+
+        val ast = ProofParser.parseWithNativeMetadata(proof, emptyList())
+        val lean = LeanGenerator().generateWithNativeMetadata(ast).code
+        val expectedLean = """
+            import Mathlib.Algebra.Order.Archimedean.Real.Basic
+            import Mathlib.Tactic.Linarith
+
+            theorem Exercise12 : ∀ x : ℝ, ∃ N : ℕ, ∀ n : ℕ, n ≥ N → (↑n : ℝ) > x := by
+              intro x
+              let ceilX : ℕ := ⌈x⌉₊
+              have ceilXBound : x ≤ (↑ceilX : ℝ) := Nat.le_ceil x
+              let N := ceilX + 1
+              use ceilX + 1
+              intro n
+              intro hn
+              have hnReal := hn
+              simp only [ne_eq, ← Nat.cast_lt (α := ℝ), ← Nat.cast_le (α := ℝ), ← Nat.cast_inj (R := ℝ), ← Int.cast_lt (R := ℝ), ← Int.cast_le (R := ℝ), ← Int.cast_inj (α := ℝ)] at hnReal
+              try push_cast at hnReal
+              have step : (↑n : ℝ) > x := by linarith
+              linarith [step]
+        """.trimIndent()
+        assertEquals(expectedLean, lean)
+
+        // Lossless Lean -> Proof round-trip
+        val reparsed = LeanParser.parseWithNativeMetadata(lean, emptyList())
+        val roundTripped = ProofGenerator().generateWithNativeMetadata(reparsed).code
+        assertEquals(proof, roundTripped)
+
+        // Bridge collects implicit bindings for both ceil destructuring names and Real[...] lift
+        val mapped = ProofToLeanBridge.transpile(proof)
+        assertEquals(expectedLean, mapped.leanCode)
+        val bindingNames = mapped.implicitBindings.map { it.name }
+        assertEquals(listOf("x", "ceilX", "ceilXBound", "N", "n", "hn", "hnReal"), bindingNames)
+        for (site in mapped.implicitBindings) {
+            val extracted = proof.substring(site.insertOffset - site.name.length, site.insertOffset)
+            assertEquals(site.name, extracted)
+        }
+
+        // Linter warnings emitted by generated Real[...] lift are suppressed
+        assertNull(
+            ProofDiagnosticFormatter.formatMessage(
+                "This simp argument is unused:\n  ← Nat.cast_lt (α := ℝ)\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+                severity = 2
+            )
+        )
+        assertNull(
+            ProofDiagnosticFormatter.formatMessage(
+                "Unused tactic linter: `try` can be removed.\n\nNote: This linter can be disabled with `set_option linter.unusedTactic false`",
+                severity = 2
+            )
+        )
+    }
 }

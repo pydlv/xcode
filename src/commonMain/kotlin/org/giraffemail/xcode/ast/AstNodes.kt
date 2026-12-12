@@ -194,7 +194,24 @@ data class AssertNode(
     val name: String,
     val proposition: ExpressionNode? = null,
     val proof: ExpressionNode? = null,
-    val tacticBody: List<StatementNode>? = null
+    val tacticBody: List<StatementNode>? = null,
+    val inlineTactic: Boolean = false
+) : StatementNode
+
+// Destructure `ceil(x)` into its Nat value and its Real upper-bound proof:
+//   `let (ceilX, ceilXBound) = ceil(x)`
+data class CeilDestructureNode(
+    val valueName: String,
+    val boundName: String,
+    val expression: ExpressionNode
+) : StatementNode
+
+// Lift a Nat/Int comparison proof into a target numeric type (e.g. Real):
+//   `let hnReal = Real[hn]`
+data class LiftProofNode(
+    val name: String,
+    val proof: ExpressionNode,
+    val targetType: TypeInfo = CanonicalTypes.Real
 ) : StatementNode
 
 // Apply a named transformation to the current goal.

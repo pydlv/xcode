@@ -65,17 +65,23 @@ takeStatement
     ;
 
 // `let` defines a local value or proves a local fact without mutating the goal:
+//   let (ceilX, ceilXBound) = ceil(x)                         (Lean: let ceilX : ℕ := ⌈x⌉₊ / have ceilXBound : ...)
 //   let bound: Proof[1 / eps < Real(N)] = ceilBound(1 / eps)  (Lean: have bound : ... := ...)
 //   let xPos: Proof[x > 0] = { solve by arithmetic [h1, h2] } (Lean: have xPos : ... := by { ... })
+//   let xPos: Proof[x > 0] = solve by arithmetic              (Lean: have xPos : ... := by linarith)
 //   let fact: Proof[x > 0] = sorry                            (Lean: have fact : ... := by sorry)
 //   let fact = sorry                                          (Lean: have fact := by sorry)
+//   let hnReal = Real[hn]                                     (Lean: have hnReal := hn; simp only [...] at hnReal; try push_cast at hnReal)
 //   let invEps: Real = 1 / eps                                (Lean: let invEps : ℝ := 1 / eps)
 //   let invEps = 1 / eps                                      (Lean: let invEps := 1 / eps)
 //   let bound = ceilBound(1 / eps)                            (Lean: let bound := le_ceil(1 / eps))
 letStatement
-    : 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' '{' proofStatement* '}' ';'? # ProofLetBlockAssert
+    : 'let' '(' IDENTIFIER ',' IDENTIFIER ')' '=' IDENTIFIER '(' expression ')' ';'? # DestructureLet
+    | 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' '{' proofStatement* '}' ';'? # ProofLetBlockAssert
+    | 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' solveStatement               # ProofLetSolveAssert
     | 'let' IDENTIFIER ':' 'Proof' '[' expression ']' '=' ('sorry' | expression) ';'?  # ProofLetAssert
     | 'let' IDENTIFIER ':' typeExpr '=' expression ';'?                                # TypedLetAssign
+    | 'let' IDENTIFIER '=' IDENTIFIER '[' expression ']' ';'?                          # TypeLiftLet
     | 'let' IDENTIFIER '=' 'sorry' ';'?                                                # SorryLetAssert
     | 'let' IDENTIFIER '=' expression ';'?                                             # InferredLetAssign
     ;

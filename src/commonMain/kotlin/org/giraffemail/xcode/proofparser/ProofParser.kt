@@ -168,6 +168,23 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         return WitnessNode(name = name, value = value)
     }
 
+    override fun visitDestructureLet(ctx: AntlrProofParser.DestructureLetContext): AstNode {
+        val ids = ctx.IDENTIFIER()
+        val valueName = ids.getOrNull(0)?.text ?: ""
+        val boundName = ids.getOrNull(1)?.text ?: ""
+        val fnName = ids.getOrNull(2)?.text ?: ""
+        if (fnName != "ceil") {
+            throw AstParseException("Unsupported destructuring function '$fnName' (expected 'ceil')")
+        }
+        val expression = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid expression in ceil destructuring let")
+        return CeilDestructureNode(
+            valueName = valueName,
+            boundName = boundName,
+            expression = expression
+        )
+    }
+
     override fun visitProofLetBlockAssert(ctx: AntlrProofParser.ProofLetBlockAssertContext): AstNode {
         val proposition = ctx.expression()?.let { visit(it) as? ExpressionNode }
             ?: UnknownNode("Invalid proposition in let statement")
@@ -176,7 +193,22 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
             name = ctx.IDENTIFIER()?.text ?: "",
             proposition = proposition,
             proof = null,
-            tacticBody = body
+            tacticBody = body,
+            inlineTactic = false
+        )
+    }
+
+    override fun visitProofLetSolveAssert(ctx: AntlrProofParser.ProofLetSolveAssertContext): AstNode {
+        val proposition = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid proposition in let statement")
+        val solveStmt = ctx.solveStatement()?.let { visit(it) as? StatementNode }
+            ?: UnknownNode("Invalid solve statement in let statement")
+        return AssertNode(
+            name = ctx.IDENTIFIER()?.text ?: "",
+            proposition = proposition,
+            proof = null,
+            tacticBody = listOf(solveStmt),
+            inlineTactic = true
         )
     }
 
@@ -187,6 +219,22 @@ class ProofAstBuilder : ProofBaseVisitor<AstNode>() {
         // Second expression is absent when `= sorry` is supplied.
         val proof = expressions.getOrNull(1)?.let { visit(it) as? ExpressionNode }
         return AssertNode(name = ctx.IDENTIFIER()?.text ?: "", proposition = proposition, proof = proof)
+    }
+
+    override fun visitTypeLiftLet(ctx: AntlrProofParser.TypeLiftLetContext): AstNode {
+        val ids = ctx.IDENTIFIER()
+        val name = ids.getOrNull(0)?.text ?: ""
+        val typeName = ids.getOrNull(1)?.text ?: ""
+        if (typeName != "Real") {
+            throw AstParseException("Unsupported proof lift target '$typeName' (expected 'Real')")
+        }
+        val proof = ctx.expression()?.let { visit(it) as? ExpressionNode }
+            ?: UnknownNode("Invalid proof expression in Real[...] lift")
+        return LiftProofNode(
+            name = name,
+            proof = proof,
+            targetType = resolveTypeName(typeName)
+        )
     }
 
     override fun visitSorryLetAssert(ctx: AntlrProofParser.SorryLetAssertContext): AstNode {

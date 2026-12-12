@@ -185,6 +185,9 @@ class LeanGenerator : AbstractAstGenerator() {
     override fun visitAssertNode(node: AssertNode): String {
         val typePart = node.proposition?.let { " : ${generateExpression(it)}" } ?: ""
         if (node.tacticBody != null) {
+            if (node.inlineTactic && node.tacticBody.size == 1) {
+                return "have ${node.name}$typePart := by ${generateStatement(node.tacticBody.single())}"
+            }
             if (node.tacticBody.isEmpty()) {
                 return "have ${node.name}$typePart := by {\n}"
             }
@@ -198,6 +201,21 @@ class LeanGenerator : AbstractAstGenerator() {
         } else {
             "have ${node.name}$typePart := by sorry -- TODO: no proof supplied in source"
         }
+    }
+
+    override fun visitCeilDestructureNode(node: CeilDestructureNode): String {
+        val expr = generateExpression(node.expression)
+        val atom = generateLeanAtom(node.expression)
+        return "let ${node.valueName} : ℕ := ⌈$expr⌉₊\nhave ${node.boundName} : $expr ≤ (↑${node.valueName} : ℝ) := Nat.le_ceil $atom"
+    }
+
+    override fun visitLiftProofNode(node: LiftProofNode): String {
+        val proofExpr = generateExpression(node.proof)
+        val target = formatType(node.targetType)
+        return "have ${node.name} := $proofExpr\n" +
+            "simp only [ne_eq, ← Nat.cast_lt (α := $target), ← Nat.cast_le (α := $target), ← Nat.cast_inj (R := $target), " +
+            "← Int.cast_lt (R := $target), ← Int.cast_le (R := $target), ← Int.cast_inj (α := $target)] at ${node.name}\n" +
+            "try push_cast at ${node.name}"
     }
 
     override fun visitGoalTransformNode(node: GoalTransformNode): String {

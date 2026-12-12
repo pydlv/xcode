@@ -154,6 +154,12 @@ object ParserUtils {
                     node.proof?.let { assignments.addAll(collectAssignmentNodes(it)) }
                     node.tacticBody?.forEach { assignments.addAll(collectAssignmentNodes(it)) }
                 }
+                is CeilDestructureNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.expression))
+                }
+                is LiftProofNode -> {
+                    assignments.addAll(collectAssignmentNodes(node.proof))
+                }
                 is GoalTransformNode -> {
                     node.args.forEach { assignments.addAll(collectAssignmentNodes(it)) }
                 }
@@ -448,6 +454,12 @@ object ParserUtils {
                         proof = node.proof?.let { injectIntoNode(it) as ExpressionNode },
                         tacticBody = node.tacticBody?.map { stmt -> injectIntoNode(stmt) as StatementNode }
                     )
+                }
+                is CeilDestructureNode -> {
+                    node.copy(expression = injectIntoNode(node.expression) as ExpressionNode)
+                }
+                is LiftProofNode -> {
+                    node.copy(proof = injectIntoNode(node.proof) as ExpressionNode)
                 }
                 is GoalTransformNode -> {
                     node.copy(args = node.args.map { arg -> injectIntoNode(arg) as ExpressionNode })
