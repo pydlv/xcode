@@ -109,6 +109,10 @@ theorem OneOverNLimZero
   - `let` never mutates the goal: `let bound: Proof[...] = term` proves a
     local fact (`have bound : ... := ...`), `let xPos: Proof[x > 0] = { ... }`
     proves a local fact using a nested tactic block (`have xPos : ... := by { ... }`),
+    `let xPos: Proof[x > 0] = solve by arithmetic` proves a one-line local fact
+    (`have xPos : ... := by linarith`), `let (ceilX, ceilXBound) = ceil(x)`
+    destructures a ceiling into its `Nat` value and `Proof[x <= Real(ceilX)]` bound,
+    `let hnReal = Real[hn]` lifts a `Nat`/`Int` comparison proof into `Real`,
     `let invEps: Real = 1 / eps` defines a typed local value (`let invEps : ℝ := 1 / eps`),
     and untyped `let x = expr` emits Lean `let x := expr` (which works for both local
     data values and inferred proof facts, including inline casts like

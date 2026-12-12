@@ -235,8 +235,17 @@ object ProofToLeanBridge {
         }
 
         val proofDefCtx = programCtx.proofDef()
-        val proofNode = astBuilder.visitProofDef(proofDefCtx) as? ProofNode
-            ?: throw ProofSyntaxException(0, 0, "Invalid proof definition")
+        val proofNode = try {
+            astBuilder.visitProofDef(proofDefCtx) as? ProofNode
+        } catch (ex: org.giraffemail.xcode.ast.AstParseException) {
+            val errLine = (proofDefCtx.start?.line?.minus(1) ?: 0).coerceAtLeast(0)
+            throw ProofSyntaxException(
+                line = errLine,
+                column = 0,
+                reason = ex.message ?: "Invalid proof syntax",
+                cause = ex
+            )
+        } ?: throw ProofSyntaxException(0, 0, "Invalid proof definition")
 
         val headerStartProofLine = (proofDefCtx.start?.line?.minus(1) ?: 0).coerceAtLeast(0)
 
@@ -332,6 +341,39 @@ object ProofToLeanBridge {
                 return
             }
             val letCtx = stmtCtx.letStatement()
+            if (letCtx is AntlrProofParser.DestructureLetContext) {
+                val ids = letCtx.IDENTIFIER()
+                ids.getOrNull(0)?.symbol?.let { valToken ->
+                    implicitBindings.add(
+                        ImplicitBindingSite(
+                            name = valToken.text ?: return@let,
+                            proofLine = proofLine,
+                            insertOffset = valToken.stopIndex + 1
+                        )
+                    )
+                }
+                ids.getOrNull(1)?.symbol?.let { boundToken ->
+                    implicitBindings.add(
+                        ImplicitBindingSite(
+                            name = boundToken.text ?: return@let,
+                            proofLine = proofLine,
+                            insertOffset = boundToken.stopIndex + 1
+                        )
+                    )
+                }
+                return
+            }
+            if (letCtx is AntlrProofParser.TypeLiftLetContext) {
+                val idToken = letCtx.IDENTIFIER().getOrNull(0)?.symbol ?: return
+                implicitBindings.add(
+                    ImplicitBindingSite(
+                        name = idToken.text ?: return,
+                        proofLine = proofLine,
+                        insertOffset = idToken.stopIndex + 1
+                    )
+                )
+                return
+            }
             if (letCtx is AntlrProofParser.InferredLetAssignContext) {
                 // Skip when RHS is an explicit `... as Proof[...]` / `... as Type` cast
                 // since the target type is already visible on the same line.
@@ -685,7 +727,8 @@ object ProofDiagnosticFormatter {
         "linter.tacticAnalysis.introMerge",
         "linter.style.longLine",
         "linter.style.whitespace",
-        "linter.style.commandStart"
+        "linter.style.commandStart",
+        "linter.unusedSimpArgs"
     )
 
     private val linterDisableNoteRegex = Regex(
@@ -703,6 +746,12 @@ object ProofDiagnosticFormatter {
      */
     fun formatMessage(rawMessage: String, severity: Int = 1): String? {
         if (severity >= 2 && suppressedLinterOptions.any { rawMessage.contains(it) }) {
+            return null
+        }
+        if (severity >= 2 &&
+            rawMessage.contains("linter.unusedTactic") &&
+            (rawMessage.contains("`try` can be removed") || rawMessage.contains("`push_cast at "))
+        ) {
             return null
         }
 

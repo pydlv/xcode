@@ -214,13 +214,17 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
                 listOfNotNull(visit(tacticCtx) as? StatementNode)
             }
         }
-        // Collapse `let N := expr` immediately followed by `use N` or `use expr` back into
-        // a named WitnessNode("N", expr) so named witnesses round-trip losslessly.
+        // Collapse multi-tactic sequences emitted by LeanGenerator back into
+        // single high-level AST nodes so Proof <-> Lean round-trips losslessly:
+        // 1. `let N := expr` + `use N|expr` -> WitnessNode(N, expr)
+        // 2. `let ceilX : ℕ := ⌈e⌉₊` + `have ceilXBound : e ≤ (↑ceilX : ℝ) := Nat.le_ceil e` -> CeilDestructureNode
+        // 3. `have h := e` + `simp only [...] at h` + `try push_cast at h` -> LiftProofNode
         val body = mutableListOf<StatementNode>()
         var i = 0
         while (i < rawBody.size) {
             val current = rawBody[i]
             val next = rawBody.getOrNull(i + 1)
+            val next2 = rawBody.getOrNull(i + 2)
             if (current is AssignNode &&
                 next is WitnessNode &&
                 next.name.isEmpty() &&
@@ -235,6 +239,47 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
                     )
                 )
                 i += 2
+            } else if (current is AssignNode &&
+                current.typeInfo == CanonicalTypes.Natural &&
+                current.value is CallNode &&
+                (current.value.func as? NameNode)?.id == "ceil" &&
+                current.value.args.size == 1 &&
+                next is AssertNode &&
+                next.tacticBody == null &&
+                next.proof is CallNode &&
+                (next.proof.func as? NameNode)?.id == "ceilBound" &&
+                next.proof.args.singleOrNull() == current.value.args.single() &&
+                next.proposition == CompareNode(
+                    left = current.value.args.single(),
+                    op = "<=",
+                    right = CallNode(NameNode("Real", Load), listOf(NameNode(current.target.id, Load)))
+                )
+            ) {
+                body.add(
+                    CeilDestructureNode(
+                        valueName = current.target.id,
+                        boundName = next.name,
+                        expression = current.value.args.single()
+                    )
+                )
+                i += 2
+            } else if (current is AssertNode &&
+                current.proposition == null &&
+                current.tacticBody == null &&
+                current.proof != null &&
+                next is UnknownNode &&
+                next.description == "simp_lift:${current.name}:Real" &&
+                next2 is UnknownNode &&
+                next2.description == "try_push_cast:${current.name}"
+            ) {
+                body.add(
+                    LiftProofNode(
+                        name = current.name,
+                        proof = current.proof,
+                        targetType = CanonicalTypes.Real
+                    )
+                )
+                i += 3
             } else {
                 body.add(current)
                 i += 1
@@ -349,7 +394,20 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
                 name = ctx.IDENTIFIER()?.text ?: "",
                 proposition = proposition,
                 proof = null,
-                tacticBody = buildTacticBody(byBlock.tactic())
+                tacticBody = buildTacticBody(byBlock.tactic()),
+                inlineTactic = false
+            )
+        }
+        val byTactic = ctx.byTactic()
+        if (byTactic != null) {
+            val solver = visit(byTactic.solverStatement()) as? StatementNode
+                ?: UnknownNode("Invalid solver in inline have")
+            return AssertNode(
+                name = ctx.IDENTIFIER()?.text ?: "",
+                proposition = proposition,
+                proof = null,
+                tacticBody = listOf(solver),
+                inlineTactic = true
             )
         }
         // `:= by sorry` (the generator's placeholder) recovers as no proof.
@@ -372,7 +430,20 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
                 name = ctx.IDENTIFIER()?.text ?: "",
                 proposition = null,
                 proof = null,
-                tacticBody = buildTacticBody(byBlock.tactic())
+                tacticBody = buildTacticBody(byBlock.tactic()),
+                inlineTactic = false
+            )
+        }
+        val byTactic = ctx.byTactic()
+        if (byTactic != null) {
+            val solver = visit(byTactic.solverStatement()) as? StatementNode
+                ?: UnknownNode("Invalid solver in inline have")
+            return AssertNode(
+                name = ctx.IDENTIFIER()?.text ?: "",
+                proposition = null,
+                proof = null,
+                tacticBody = listOf(solver),
+                inlineTactic = true
             )
         }
         val proof = if (ctx.bySorry() != null) {
@@ -385,6 +456,16 @@ class LeanAstBuilder(private val proofName: String) : LeanBaseVisitor<AstNode>()
             proposition = null,
             proof = proof
         )
+    }
+
+    override fun visitSimpOnlyAtStatement(ctx: AntlrLeanParser.SimpOnlyAtStatementContext): AstNode {
+        val targetName = ctx.IDENTIFIER()?.text ?: ""
+        return UnknownNode("simp_lift:$targetName:Real")
+    }
+
+    override fun visitTryPushCastAtStatement(ctx: AntlrLeanParser.TryPushCastAtStatementContext): AstNode {
+        val targetName = ctx.IDENTIFIER()?.text ?: ""
+        return UnknownNode("try_push_cast:$targetName")
     }
 
     override fun visitSolverStatement(ctx: AntlrLeanParser.SolverStatementContext): AstNode {

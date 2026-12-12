@@ -118,6 +118,9 @@ class ProofGenerator : AbstractAstGenerator() {
     override fun visitAssertNode(node: AssertNode): String {
         val propPart = node.proposition?.let { ": Proof[${generateExpression(it)}]" } ?: ""
         if (node.tacticBody != null) {
+            if (node.inlineTactic && node.tacticBody.size == 1) {
+                return "let ${node.name}$propPart = ${generateStatement(node.tacticBody.single())}"
+            }
             if (node.tacticBody.isEmpty()) {
                 return "let ${node.name}$propPart = {}"
             }
@@ -128,6 +131,14 @@ class ProofGenerator : AbstractAstGenerator() {
         }
         val proofTerm = if (node.proof != null) generateExpression(node.proof) else "sorry"
         return "let ${node.name}$propPart = $proofTerm"
+    }
+
+    override fun visitCeilDestructureNode(node: CeilDestructureNode): String {
+        return "let (${node.valueName}, ${node.boundName}) = ceil(${generateExpression(node.expression)})"
+    }
+
+    override fun visitLiftProofNode(node: LiftProofNode): String {
+        return "let ${node.name} = ${formatType(node.targetType)}[${generateExpression(node.proof)}]"
     }
 
     override fun visitGoalTransformNode(node: GoalTransformNode): String {

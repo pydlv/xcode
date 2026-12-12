@@ -56,6 +56,13 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
                 is AssertNode -> {
                     node.proposition?.let { collectFromNode(it) }
                     node.proof?.let { collectFromNode(it) }
+                    node.tacticBody?.forEach { collectFromNode(it) }
+                }
+                is CeilDestructureNode -> {
+                    collectFromNode(node.expression)
+                }
+                is LiftProofNode -> {
+                    collectFromNode(node.proof)
                 }
                 is WitnessNode -> {
                     collectFromNode(node.value)
@@ -213,6 +220,8 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
             is IntroNode -> visitIntroNode(statement)
             is WitnessNode -> visitWitnessNode(statement)
             is AssertNode -> visitAssertNode(statement)
+            is CeilDestructureNode -> visitCeilDestructureNode(statement)
+            is LiftProofNode -> visitLiftProofNode(statement)
             is GoalTransformNode -> visitGoalTransformNode(statement)
             is SolveNode -> visitSolveNode(statement)
             is UnknownNode -> visitUnknownNode(statement)
@@ -249,6 +258,14 @@ abstract class AbstractAstGenerator : AstGeneratorVisitor {
     open fun visitAssertNode(node: AssertNode): String {
         val prop = node.proposition?.let { ": ${generateExpression(it)}" } ?: ""
         return "// assert ${node.name}$prop"
+    }
+
+    open fun visitCeilDestructureNode(node: CeilDestructureNode): String {
+        return "// let (${node.valueName}, ${node.boundName}) = ceil(${generateExpression(node.expression)})"
+    }
+
+    open fun visitLiftProofNode(node: LiftProofNode): String {
+        return "// let ${node.name} = ${node.targetType}[${generateExpression(node.proof)}]"
     }
 
     open fun visitGoalTransformNode(node: GoalTransformNode): String {
